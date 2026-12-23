@@ -98,7 +98,7 @@ class Workspaces {
     if (k === 'lesson') {
       const x = L[ws.slice(7)];
       const lang = opts.lang === 'LD' ? 'LD' : 'ST';
-      return normalizeProject(Object.assign(base, { scen: 'sandbox', layout: clone(x.layout), sensors: clone(x.sensors), mission: { hints: 0, solution: false, lang } }, clone(lang === 'LD' ? x.ld.starter : x.starter)));
+      return normalizeProject(Object.assign(base, { scen: 'sandbox', layout: clone(x.layout), sensors: clone(x.sensors), hmi: clone(x.hmi), mission: { hints: 0, solution: false, lang } }, clone(lang === 'LD' ? x.ld.starter : x.starter)));
     }
     if (k === 'challenge') {
       const x = CH[ws.slice(5)];
@@ -126,6 +126,7 @@ class Workspaces {
     }
     if (k === 'lesson' || k === 'sandbox') p.scen = 'sandbox';
     if (k === 'lesson') p.layout = clone(L[ws.slice(7)].layout);   // the lesson machine is fixed
+    if (k === 'lesson' && !(p.hmi || []).length) p.hmi = clone(L[ws.slice(7)].hmi);    // saved before the lesson had a screen
     p.ws = ws;
     for (const key of ['hmi', 'alarms', 'pens']) if (!Array.isArray(p[key])) p[key] = [];
     if (!p.actFaults) p.actFaults = {};
@@ -208,8 +209,8 @@ class Workspaces {
     if (k === 'lesson') {
       const x = L[p.ws.slice(7)], m = p.mission || (p.mission = { hints: 0, solution: false });
       const i = LESSONS.indexOf(x);
-      return { kind: 'lesson', id: x.id, unit: x.unit, title: x.title, summary: x.summary, theory: m.lang === 'LD' ? x.ld.theory : x.theory, task: x.task, minutes: x.minutes,
-        objectives: x.objectives.map(o => ({ id: o.id, text: o.text })), results: m.results || null, quality: m.quality || null,
+      return { kind: 'lesson', id: x.id, unit: x.unit, title: x.title, goal: x.goal, minutes: x.minutes, recap: x.recap, powerUpOK: x.powerUpOK,
+        ...(({ hints, ...f }) => f)(m.lang === 'LD' ? x.ld.face : x.face), rules: x.rules, results: m.results || null, quality: m.quality || null,
         bestGrade: (this.prog(user).lessons[x.id] || {}).grade || null, bestScore: (this.prog(user).lessons[x.id] || {}).score || 0, lang: m.lang === 'LD' ? 'LD' : 'ST',
         hints: (m.lang === 'LD' ? x.ld.hints : x.hints).slice(0, m.hints), hintCount: (m.lang === 'LD' ? x.ld.hints : x.hints).length,
         allow: this.allow(p, user), module: x.module, capstone: !!x.capstone, real: !!(this.prog(user).lessons[x.id] || {}).real,
@@ -235,7 +236,7 @@ class Workspaces {
     delete proj.draft; delete proj.challenge;
     proj.actFaults = {};
     for (const s of proj.sensors) s.fault = 'none';
-    const res = grade(this.plants, proj, x.objectives);
+    const res = grade(this.plants, proj, x.objectives, { story: true });
     const passed = res.filter(r => r.pass).length;
     const q = evaluate(this.plants, proj, x, res);
     p.mission = p.mission || { hints: 0, solution: false };
@@ -257,8 +258,9 @@ class Workspaces {
   }
   solution(p, user) {
     if (kindOf(p.ws) !== 'lesson') return { ok: false, msg: 'Only lessons have a reference solution' };
-    if (user && !this.allow(p, user).solution) return { ok: false, msg: this.diff(user) === 'realistic' ? 'Realistic mode: no reference solution.' : 'Moderate mode: the solution unlocks after 3 Checks.' };
-    p.mission = p.mission || { hints: 0 }; p.mission.solution = true;
+    if (user && !this.allow(p, user).solution && !(this.prog(user).lessons[p.ws.slice(7)] || {}).done) return { ok: false, msg: this.diff(user) === 'realistic' ? 'Realistic mode: no reference solution.' : 'Moderate mode: the solution unlocks after 3 Checks.' };
+    p.mission = p.mission || { hints: 0 };
+    if (!(user && (this.prog(user).lessons[p.ws.slice(7)] || {}).done)) p.mission.solution = true;      // looking back after passing doesn't count
     const x = L[p.ws.slice(7)];
     return { ok: true, units: clone(p.mission.lang === 'LD' ? x.ld.solution : x.solution) };
   }

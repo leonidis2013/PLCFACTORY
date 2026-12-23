@@ -80,13 +80,14 @@ const LDE = (() => {
   }
   const LOGIX = { NO: 'XIC — Examine If Closed', NC: 'XIO — Examine If Open', P: 'OSR — rising edge', N: 'OSF — falling edge', ONS: 'ONS — One Shot', COIL: 'OTE — Output Energize', NCOIL: 'OTE (negated)', SET: 'OTL — Output Latch', RST: 'OTU — Output Unlatch' };
   const BOXN = { TON: 'Timer On Delay', TOF: 'Timer Off Delay', RTO: 'Retentive Timer On', TP: 'Pulse Timer', CTU: 'Count Up', CTD: 'Count Down', RES: 'Reset', MOV: 'Move', ADD: 'Add', SUB: 'Subtract', MUL: 'Multiply', DIV: 'Divide', BSL: 'Bit Shift Left', BSR: 'Bit Shift Right', CMP: 'Compare', ST: 'Structured Text' };
+  let still = false;         // drawing a picture of a rung, not a live one
   function boxHtml(el) {
     const f = fieldsOf(el);
     let rows = '';
     if (el.t === 'CMP') rows = `<div class="bx-l">${esc2(el.a || '?')}</div><div class="bx-op">${esc2(el.op || '=')}</div><div class="bx-l">${esc2(el.b || '?')}</div>`;
     else rows = f.map(([k, lab]) => `<div class="bx-r"><span>${esc2(lab.split(' ')[0])}</span><b>${esc2(gv(el, k) || (el.t === 'AOI' && k !== 'a' ? '–' : '?'))}</b></div>`).join('');
     // live row is always present so it starts updating as soon as the instance exists in the PLC
-    const live = isTmr(el.t) || ['CTU', 'CTD', 'CMP'].includes(el.t) ? `<div class="bx-live">${liveText(el)}</div>` : '';
+    const live = !still && (isTmr(el.t) || ['CTU', 'CTD', 'CMP'].includes(el.t)) ? `<div class="bx-live">${liveText(el)}</div>` : '';
     const bits = isTmr(el.t) || ['CTU', 'CTD'].includes(el.t) ? '<div class="bx-bits"><span class="en">EN</span><span class="dn">DN</span></div>' : '';
     return `<div class="bx"><div class="bx-t"><b>${el.t === 'AOI' ? esc2(el.b) : el.t}</b><small>${el.t === 'AOI' ? 'Add-On' : BOXN[el.t] || ''}</small></div>${rows}${live}${bits}</div>`;
   }
@@ -95,6 +96,18 @@ const LDE = (() => {
     const selc = (sel === id ? ' sel' : '') + (String(el.a || '').trim() ? '' : ' todo');
     if (isBox(el.t)) return `<div class="el box ${el.t}${selc}" data-id="${id}" data-k="${kind}" title="${String(el.a || '').trim() ? '' : 'Needs a tag'}">${boxHtml(el)}</div>`;
     return `<div class="el ${el.t}${selc}" data-id="${id}" data-k="${kind}" title="${String(el.a || '').trim() ? LOGIX[el.t] || '' : 'Needs a tag'}"><div class="op">${esc2(el.a || '???')}</div>${sym(el)}<div class="lv"></div></div>`;
+  }
+
+  /** read-only drawing of rungs with the editor's own symbols (lesson examples, reference programs) */
+  function figure(rungs) {
+    const s0 = sel, o0 = opts; sel = null; still = true; opts = Object.assign({ params: () => [] }, opts);
+    try {
+      return `<div class="ldfig">${rungs.map(rg => { const rows = rg.rows || [], outs = rg.outs || [];
+        return `<div class="rung">${rg.comment ? `<div class="rhead"><span class="rc">${esc2(rg.comment)}</span></div>` : ''}<div class="rbody"><div class="rail"></div>
+          <div class="rin${rows.length > 1 ? ' par' : ''}">${rows.map(row => `<div class="lrow">${row.map(e => elHtml(e, 'f', 0, 0, 'in')).join('<span class="wseg"></span>')}<span class="wseg fill"></span></div>`).join('') || '<div class="lrow"><span class="wseg fill"></span></div>'}</div>
+          ${(rg.post || []).length ? `<div class="rpost lrow">${rg.post.map(e => '<span class="wseg"></span>' + elHtml(e, 'f', 0, 0, 'in')).join('')}</div>` : ''}<span class="wseg mid"></span>
+          <div class="rout${outs.length > 1 ? ' par' : ''}">${outs.map(e => `<div class="lrow o">${elHtml(e, 'f', 0, 0, 'out')}<span class="wseg fill"></span></div>`).join('')}</div><div class="rail r"></div></div></div>`; }).join('')}</div>`;
+    } finally { sel = s0; still = false; opts = o0; }
   }
 
   function render() {
@@ -299,5 +312,5 @@ const LDE = (() => {
   function select(id) { sel = id; shown = null; render(); const e = host && host.querySelector('.el.sel'); if (e) e.scrollIntoView({ block: 'center', inline: 'center' }); }
   function selectedTag() { const g = sel && getEl(sel), el = g && g.list[g.i]; return el ? String(el.a || '') : ''; }
   document.addEventListener('click', e => { if (sel && host && !e.target.closest('.ldprops') && !e.target.closest('.el') && host.contains(e.target)) { sel = null; render(); } });
-  return { mount, update, showError, rerender, select, selectedTag };
+  return { figure, mount, update, showError, rerender, select, selectedTag };
 })();

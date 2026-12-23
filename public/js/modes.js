@@ -43,8 +43,8 @@ const MODES = (() => {
       const course = courses.find(c => c.id === homeCourse) || {};
       const item = x => `<button class="mitem${x.done ? ' done' : ''}${x.capstone ? ' cap' : ''}${W.current === x.ws ? ' cur' : ''}" data-ws="${x.ws}">
           <span class="num"><span>${x.capstone ? '★' : L.indexOf(x) + 1}</span></span><span class="tx"><b>${esc(x.title)}</b><small>${esc(x.summary)}</small>
-          <span class="meta">${x.capstone ? '<span class="chipk cap">capstone</span>' : ''}<span class="chipk">${x.minutes} min</span>${x.grade ? `<span class="gradechip g${x.grade}">${x.grade} · ${x.score}</span>` : ''}${x.real ? '<span class="chipk real" title="Passed in Realistic mode">realistic ✓</span>' : ''}${x.done ? '<span class="chipk sandbox">passed</span>' : x.best ? `<span class="chipk">${x.best}/${x.objectives} objectives</span>` : x.started ? '<span class="chipk">started</span>' : ''}</span></span></button>`;
-      sec = `<div class="hsec"><div class="row between"><div><h2>Courses</h2><p class="sub">${L.length} graded lessons in ${mods.length} modules, each with its own machine and an automatic grader that tests your program against the simulation. Every module ends with a capstone project.</p></div>
+          <span class="meta">${x.capstone ? '<span class="chipk cap">project</span>' : ''}<span class="chipk">${x.minutes} min</span>${x.grade ? `<span class="gradechip g${x.grade}">${x.grade} · ${x.score}</span>` : ''}${x.real ? '<span class="chipk real" title="Passed in Realistic mode">realistic ✓</span>' : ''}${x.done ? '<span class="chipk sandbox">passed</span>' : x.best ? `<span class="chipk">${x.best}/${x.objectives} objectives</span>` : x.started ? '<span class="chipk">started</span>' : ''}</span></span></button>`;
+      sec = `<div class="hsec"><div class="row between"><div><h2>Courses</h2><p class="sub">${L.length} graded lessons in ${mods.length} modules, each with its own machine and an automatic grader that tests your program against the simulation. Every module ends with a project.</p></div>
           <span class="row wrap"><span class="small muted">Language</span>${langSeg(W.lang, 'hLang')}<span class="small muted">Difficulty</span>${diffSeg(W.diff, 'hdiff')}<button class="primary" data-ws="${next.ws}">${done ? 'Continue' : 'Start'}: ${esc(next.title)}</button></span></div>
         <p class="small muted diffnote">${DIFF_NOTE[W.diff] || ''}</p>
         <div class="courses">${courses.map(c => { const [a, b] = cprog(c); return `<button class="course${c.id === homeCourse ? ' on' : ''}" data-course="${c.id}"><b>${esc(c.title)}</b><small>${esc(c.blurb)}</small><div class="prog"><i style="width:${b ? a / b * 100 : 0}%"></i></div><span class="meta">${a} / ${b} passed</span></button>`; }).join('')}</div>` +
@@ -68,7 +68,7 @@ const MODES = (() => {
       <div class="row between"><div><h1>What would you like to do?</h1><p class="lead">PLCFACTORY is a soft PLC wired to simulated equipment. Pick how you want to learn.</p></div>
         ${S.info ? `<button id="hClose">Back to ${esc(S.info.wsName)}</button>` : ''}</div>
       <div class="modes">
-        ${card('learn', '', 'Learn', 'Step-by-step lessons from first contact to PID loops, graded automatically.', `${done} of ${L.length} lessons passed`, done / L.length * 100)}
+        ${card('learn', '', 'Learn', 'Step-by-step lessons from first contact to PID loops. Each one tells you exactly what it checks.', `${done} of ${L.length} lessons passed`, done / L.length * 100)}
         ${card('chal', 'm-chal', 'Troubleshoot', 'Find and fix faults in running plants against the clock.', `${solved} of ${C.length} work orders closed`, solved / C.length * 100)}
         ${card('build', 'm-build', 'Build', 'Design your own machine from parts, then program it.', `${W.sandboxes.length} machine${W.sandboxes.length === 1 ? '' : 's'}`)}
         ${card('prac', 'm-prac', 'Practice', 'Free play on four complete example plants.', `${W.practice.length} plants`)}
@@ -149,37 +149,62 @@ const MODES = (() => {
         <h4>Robustness</h4>${checks}
         <h4>Simplicity</h4><ul class="gnotes">${P.simplicity.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details></div>`;
   }
+  const ioRows = (list, h) => list.length ? `<tr class="g"><th colspan="2">${h}</th></tr>${list.map(v => `<tr class="${v.unused ? 'off' : ''}"><td><code>${esc(v.tag)}</code><small>${esc(v.type || '')}</small></td><td>${esc(v.text)}${v.unused ? ' <i>(not needed in this lesson)</i>' : ''}${v.named ? `${v.text ? '. ' : ''}<b class="keep">The check reads this tag, so keep the name</b>` : ''}</td></tr>`).join('')}` : '';
+  const mark = x => (!x ? '' : x.pass ? 'pass' : x.waits ? 'wait' : 'fail');
+  const story = (r, open) => r && r.story ? `<details class="story" ${open ? 'open' : ''}><summary>What the check did</summary><ol>${r.story.map(e => `<li class="${e.who}"><span class="tm">${e.t === null ? '' : e.t.toFixed(1) + ' s'}</span><span>${esc(e.text)}</span></li>`).join('')}</ol></details>` : '';
+  /** programs as pictures: ladder rungs or Structured Text, read only */
+  function programHtml(u) {
+    return [['Data types', u.types], ['Globals', u.globals]].filter(x => (x[1] || '').trim()).map(([n, t]) => `<h4>${n}</h4><pre>${esc(t.trim())}</pre>`).join('') +
+      u.pous.map(p => `<h4>${esc(p.name)}</h4>${p.lang === 'LD' ? LDE.figure(p.rungs || []) : `<pre>${esc((p.src || '').trim())}</pre>`}`).join('');
+  }
+  function gradeHtml(m, passed) {
+    const list = [['Works at a faster and a slower scan time (10 and 100 ms)', 10], ['Survives two minutes of random button presses without damage', 10], [m.powerUpOK ? 'Power-up (this machine may start on its own)' : 'Nothing moves at power-up until someone acts', 5], ['No bigger than it has to be, with no unused tags', 15]];
+    return passed && m.quality ? gradeCard(m) : `<div class="card"><h3 style="margin:0">After you pass: the grade</h3><p class="muted small" style="margin:4px 0 6px">Meeting every rule passes the lesson and gives 60 points. The rest comes from these. They never stop you from passing.</p>
+      <ul class="gnotes">${list.map(([t, p]) => `<li>${t} <span class="muted">(${p} points)</span></li>`).join('')}</ul></div>`;
+  }
   function renderLesson() {
-    const m = M, eng = can('engineer');
-    const passed = m.results ? m.results.filter(r => r.pass).length : 0;
-    $('#mission').innerHTML = `<div class="mission">
-      <div class="mhead"><span class="chipk lesson">Lesson ${m.index} of ${m.total}</span><span class="crumb">${esc(m.unit)} · about ${m.minutes} min</span>${m.capstone ? '<span class="chipk cap">capstone</span>' : ''}${m.real ? '<span class="chipk real">realistic ✓</span>' : ''}${m.done ? '<span class="chipk sandbox">passed</span>' : ''}</div>
-      <div class="row between"><h2>${esc(m.title)}</h2><span class="row wrap"><span class="small muted">Language</span>${langSeg(m.lang, 'mlang')}<span class="small muted">Difficulty</span>${diffSeg(m.allow.diff, 'mdiff')}</span></div><p class="lead">${esc(m.summary)}</p>
-      <details class="card prose" ${m.done ? '' : 'open'}><summary>Background</summary>${m.theory}</details>
-      <div class="task prose"><b>Your task</b>${m.task}</div>
-      <div class="card"><div class="row between"><h3 style="margin:0">Try it</h3><span class="row"><button id="mProg">Open the program</button><button id="mPlant" class="plant-go">Operate the machine</button></span></div>
-        <ol class="rules" style="margin-top:8px"><li>Write your logic in the <b>Program</b> tab and press <b>Download</b>. The PLC is already in <b>RUN</b>, so the change takes effect immediately.</li>
-        <li>Use the <b>operator panel</b> under the machine view (hold a pushbutton, flip a selector) and watch the outputs, the 3D/2D view and the <b>Tags</b> tab.</li>
-        <li>When it behaves, press <b>Check my program</b> below for the graded test.</li></ol></div>
-      ${m.done && m.results && passed === m.results.length ? `<div class="done-banner"><span class="big">✓</span><div><b>Lesson passed.</b><div class="small muted">${m.solutionViewed ? 'You looked at the reference solution — try the next one without it!' : m.hints.length ? `Passed with ${m.hints.length} hint${m.hints.length > 1 ? 's' : ''}.` : 'Passed without hints. Nice work.'}</div></div><span class="grow"></span>${m.next ? `<button class="primary" id="mNext">Next lesson →</button>` : '<b>Path complete!</b>'}</div>` : ''}
-      ${gradeCard(m)}
-      <div class="card"><div class="row between"><h3 style="margin:0">Objectives</h3>${m.results ? `<span class="small muted">${passed} of ${m.results.length} passed at the last check</span>` : '<span class="small muted">Not checked yet</span>'}</div>
-        ${objList(m.objectives, m.results)}
-        <div class="mbar"><button class="primary" id="mCheck" ${eng ? '' : 'disabled'}>Check my program</button>
-          <span class="small muted">Grades the program that is <b>in the PLC</b> (download first) in a fast-forward copy of this machine.</span></div></div>
-      <div class="card"><div class="row between"><h3 style="margin:0">Stuck?</h3><span class="row">
-          ${m.allow.diff === 'realistic' ? '<span class="small muted">Realistic mode — no hints or solution. Use the I/O list, the tags and the trend.</span>' : `<button id="mHint" ${m.hints.length >= m.allow.hints ? 'disabled' : ''} title="${m.allow.diff === 'moderate' ? 'Each Check unlocks one hint' : ''}">${m.hints.length ? 'Another hint' : 'Show a hint'} (${m.hints.length}/${m.hintCount})</button>
-          <button id="mSol" class="ghost" ${eng && m.allow.solution ? '' : 'disabled'} title="${m.allow.solution ? '' : 'Unlocks after 3 Checks'}">Reference solution…</button>`}</span></div>
-        ${m.allow.diff === 'moderate' && m.hints.length < m.hintCount ? `<p class="small muted">${m.allow.hints > m.hints.length ? 'A hint is available.' : 'Press Check to unlock the next hint.'} ${m.allow.solution ? '' : `Solution unlocks after 3 Checks (${m.allow.checks}/3).`}</p>` : ''}${hintList(m.hints)}</div>
-      <div class="row between" style="margin-top:6px">${m.prev ? '<button id="mPrev" class="ghost">← Previous lesson</button>' : '<span></span>'}<button id="mAll" class="ghost">All lessons</button>${m.next ? '<button id="mNext2" class="ghost">Next lesson →</button>' : '<span></span>'}</div>
+    const m = M, eng = can('engineer'), ld = m.lang === 'LD', res = id => (m.results || []).find(r => r.id === id);
+    const passed = m.rules.filter(r => (res(r.id) || {}).pass).length, all = !!m.results && passed === m.rules.length, firstBad = m.rules.find(r => mark(res(r.id)) === 'fail');
+    const h = (n, t, extra = '') => `<div class="lsec"><span class="n">${n}</span><h3>${t}</h3>${extra}</div>`;
+    $('#mission').innerHTML = `<div class="mission lesson">
+      <div class="mhead"><span class="chipk lesson">Lesson ${m.index} of ${m.total}</span><span class="crumb">${esc(m.unit)} · about ${m.minutes} min</span>${m.capstone ? '<span class="chipk cap">project</span>' : ''}${m.real ? '<span class="chipk real">realistic ✓</span>' : ''}${m.done ? '<span class="chipk sandbox">passed</span>' : ''}</div>
+      <h2>${esc(m.title)}</h2><p class="goal">${m.goal}</p>
+      <div class="lopts"><span class="row"><span class="small muted">Language</span>${langSeg(m.lang, 'mlang')}</span><span class="row"><span class="small muted">Difficulty</span>${diffSeg(m.allow.diff, 'mdiff')}</span></div>
+      ${all ? `<div class="done-banner"><span class="big">✓</span><div><b>Every rule is met. Lesson passed.</b><div class="small muted">${m.solutionViewed ? 'You looked at the reference solution. Try the next one without it.' : m.hints.length ? `Passed with ${m.hints.length} hint${m.hints.length > 1 ? 's' : ''}.` : 'Passed without hints.'}</div></div><span class="grow"></span>${m.next ? '<button class="primary" id="mNext">Next lesson →</button>' : '<b>That was the last one.</b>'}</div>
+        <div class="card recap"><h3>What to take away</h3><ul>${m.recap.map(x => `<li>${x}</li>`).join('')}</ul><button id="mSol2">Compare with the reference program</button></div>` : ''}
+
+      <details class="card prose" ${m.done || m.results ? '' : 'open'}><summary>${h(1, 'The idea')}</summary>${m.idea.map(p => `<p>${p}</p>`).join('')}
+        <div class="exbox"><div class="exh"><b>Example from another machine.</b> ${m.ex.what}</div>${m.ex.st ? `<pre>${esc(m.ex.st)}</pre>` : ''}${m.ex.rungs ? LDE.figure(m.ex.rungs) : ''}<p class="muted small">The tags in this example don't exist in your lesson. Use the pattern, with the tags from the list below.</p></div></details>
+
+      <div class="card">${h(2, 'The job')}
+        <p class="muted small" style="margin:2px 0 4px">Your program passes when all of these are true. Nothing else is tested.</p>
+        <ol class="jobs">${m.rules.map(r => `<li class="${mark(res(r.id))}">${r.text}</li>`).join('')}</ol>
+        ${m.given ? `<div class="given"><b>Already done for you.</b> ${m.given}</div>` : ''}
+        <details class="iod" ${m.done ? '' : 'open'}><summary>Tags you work with</summary><table class="io">${ioRows(m.io.inputs, 'Inputs: read these')}${ioRows(m.io.outputs, 'Outputs: write these')}${ioRows(m.io.vars.filter(v => !v.missing), 'Already declared for you')}${ioRows(m.io.vars.filter(v => v.missing), 'You declare these')}</table>
+          <p class="muted small">You can add more tags of your own at any time.</p></details></div>
+
+      <div class="card">${h(3, 'Build it', '<button id="mProg">Open the program</button>')}
+        <ol class="steps">${m.steps.map(x => `<li>${x}</li>`).join('')}</ol>
+        <div class="stuck">${m.allow.diff === 'realistic' ? '<span class="small muted">Realistic mode: no hints and no solution.</span>' : `<span class="small muted">Stuck?</span><button id="mHint" ${m.hints.length >= m.allow.hints ? 'disabled' : ''}>${m.hints.length ? 'Another hint' : 'Show a hint'} (${m.hints.length}/${m.hintCount})</button><button id="mSol" class="ghost" ${eng && m.allow.solution ? '' : 'disabled'}>Reference program</button>
+          ${m.allow.diff === 'moderate' ? `<span class="small muted">${m.allow.hints > m.hints.length ? 'A hint is available.' : m.hints.length < m.hintCount ? 'Each check unlocks one hint.' : ''} ${m.allow.solution ? '' : `The reference program unlocks after 3 checks (${m.allow.checks}/3).`}</span>` : ''}`}</div>${hintsHtml(m.hints)}</div>
+
+      <div class="card" id="mTest">${h(4, 'Try it, then check it', '<button id="mPlant" class="plant-go">Go to the machine</button>')}
+        <p class="muted small" style="margin:2px 0 6px">Press <b>Download</b> in the Program tab first. Then test each rule by hand on the live machine. The check runs the same rules on a copy of it.${m.allow.sim === false ? ' In Realistic mode you can\'t set levels or cause faults yourself, but the check does.' : ''}</p>
+        <ol class="tests">${m.rules.map(r => { const x = res(r.id); return `<li class="${mark(x)}"><span class="st"></span><div class="tb"><div class="rt">${r.text}</div>
+          ${x && !x.pass ? `<div class="why">${x.waits ? '' : '<b>What went wrong:</b> '}${esc(x.msg)}</div>` : ''}${story(x, x && !x.pass && r === firstBad)}
+          <dl><dt>Try</dt><dd>${r.how}</dd><dt>You should see</dt><dd>${r.see}</dd></dl></div></li>`; }).join('')}</ol>
+        <div class="mbar"><button class="primary" id="mCheck" ${eng ? '' : 'disabled'}>Check my program</button><span class="small muted">${m.results ? `Last check: ${passed} of ${m.rules.length} rules met.` : 'Not checked yet.'}</span></div></div>
+      ${gradeHtml(m, all)}
+      <div class="row between lnav">${m.prev ? '<button id="mPrev" class="ghost">← Previous</button>' : '<span></span>'}<span class="row"><button id="mAll" class="ghost">All lessons</button><button id="mAgain" class="ghost" ${eng ? '' : 'disabled'}>Start this lesson over</button></span>${m.next ? '<button id="mNext2" class="ghost">Next →</button>' : '<span></span>'}</div>
     </div>`;
     $('#mCheck').onclick = async e => {
-      if (S.editorDirty) toast('Note: your editor has changes that are not downloaded — checking what is in the PLC.');
+      if (S.editorDirty) toast('Your editor has changes that are not downloaded. The check uses what is in the PLC.');
       e.target.disabled = true; e.target.textContent = 'Checking…';
       const r = await api('POST', '/api/grade', {});
       if (!r.ok) { toast(r.msg, true); e.target.disabled = false; e.target.textContent = 'Check my program'; return; }
-      toast(r.done ? `All objectives passed — grade ${r.quality.grade} (${r.quality.score}/100)` : `${r.passed} of ${r.total} objectives passed`, !r.done);
-      renderMission();
+      toast(r.done ? `Passed. Grade ${r.quality.grade} (${r.quality.score}/100)` : `${r.passed} of ${r.total} rules met`, !r.done);
+      await renderMission();
+      const el = r.done ? $('#mission .done-banner') : $('#mission .tests li.fail'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
     $('#mProg').onclick = () => setTab('program');
     $('#mPlant').onclick = () => { if (matchMedia('(min-width:1150px)').matches) { const el = $('#sbPanel'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.animate([{ boxShadow: '0 0 0 3px var(--accent)' }, { boxShadow: '0 0 0 0 transparent' }], 1200); } else setTab('plant'); };
@@ -188,31 +213,32 @@ const MODES = (() => {
     $$('#mission [data-mlang]').forEach(b => b.onclick = () => {
       const lang = b.dataset.mlang; if (lang === m.lang) return;
       const name = lang === 'LD' ? 'Ladder Diagram' : 'Structured Text';
-      modal(`<h3>Do this lesson in ${name}?</h3><p class="muted">The lesson program is replaced by the ${name} starting point and downloaded. Your current ${m.lang === 'LD' ? 'ladder' : 'ST'} code for this lesson is discarded. New lessons will also start in ${name}.</p>
-        <div class="row" style="justify-content:flex-end"><button id="xNo">Cancel</button><button id="xYes" class="primary">Switch to ${name}</button></div>`);
-      $('#xNo').onclick = closeModal;
-      $('#xYes').onclick = async () => {
-        closeModal();
+      ask(`Do this lesson in ${name}?`, `The lesson program is replaced by the ${name} starting point and downloaded. Your current ${ld ? 'ladder' : 'ST'} code for this lesson is discarded. New lessons will also start in ${name}.`, `Switch to ${name}`, async () => {
         const r = await api('POST', '/api/lang', { lang, lesson: true });
         if (r.ok === false && !r.lang) return toast(r.msg || 'Could not switch', true);
         await refreshProject(true); renderMission(); toast(`Lesson now in ${name}`);
-      };
+      });
     });
-    if ($('#mSol')) $('#mSol').onclick = () => {
-      modal(`<h3>Show the reference solution?</h3><p class="muted">It is loaded into the editor (not downloaded) so you can study it, replacing your current code. Your progress will note that you looked.</p>
-        <div class="row" style="justify-content:flex-end"><button id="xNo">Cancel</button><button id="xYes" class="primary">Load solution into editor</button></div>`);
+    const showSolution = async () => {
+      const r = await api('POST', '/api/solution', {}); if (!r.ok) return toast(r.msg, true);
+      modal(`<h3>Reference program</h3><p class="muted small">One good way to do it. Yours can look different and still pass.</p><div class="prose solview">${programHtml(r.units)}</div>
+        <div class="row" style="justify-content:flex-end;margin-top:10px"><button id="xLoad">Load it into the editor</button><button id="xNo" class="primary">Close</button></div>`);
       $('#xNo').onclick = closeModal;
-      $('#xYes').onclick = async () => {
-        closeModal();
-        const r = await api('POST', '/api/solution', {}); if (!r.ok) return toast(r.msg, true);
-        S.units = canonUnits(r.units); S.cur = S.units.pous[0].id; edited(); setTab('program');
-        toast('Solution loaded into the editor — Download to try it');
-      };
+      $('#xLoad').onclick = () => { closeModal(); S.units = canonUnits(r.units); S.cur = S.units.pous[0].id; edited(); setTab('program'); toast('Loaded into the editor. Undo brings your program back. Press Download to try it.'); };
+      if (!m.done) renderMission();
     };
+    if ($('#mSol2')) $('#mSol2').onclick = showSolution;
+    if ($('#mSol')) $('#mSol').onclick = () => (m.done || m.solutionViewed ? showSolution() : ask('Show the reference program?', 'Your progress will note that you looked. A hint might be enough.', 'Show it', showSolution));
+    $('#mAgain').onclick = () => ask('Start this lesson over?', 'Your program for this lesson is replaced by the starting point, and the machine goes back to its initial state. Your grade and progress are kept.', 'Start over', async () => { await api('POST', '/api/reset-project', { part: 'all' }); await refreshProject(true); renderMission(); });
     if ($('#mNext')) $('#mNext').onclick = () => go(m.next);
     if ($('#mNext2')) $('#mNext2').onclick = () => go(m.next);
     if ($('#mPrev')) $('#mPrev').onclick = () => go(m.prev);
     $('#mAll').onclick = () => openHome('learn');
+  }
+  const hintsHtml = h => h.length ? `<ul class="hints">${h.map((x, i) => `<li><b>Hint ${i + 1}</b>${x}</li>`).join('')}</ul>` : '';
+  function ask(title, text, yes, fn) {
+    modal(`<h3>${title}</h3><p class="muted">${text}</p><div class="row" style="justify-content:flex-end"><button id="xNo">Cancel</button><button id="xYes" class="primary">${yes}</button></div>`);
+    $('#xNo').onclick = closeModal; $('#xYes').onclick = () => { closeModal(); fn(); };
   }
   function renderChallenge() {
     const m = M, eng = can('engineer');

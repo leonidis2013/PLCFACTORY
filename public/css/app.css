@@ -828,3 +828,48 @@ header #wsBtn .chipk{background:rgba(255,255,255,.14);color:var(--chrome-ink);bo
 .ah{display:grid;grid-template-columns:104px 92px 1fr;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)} .ah>span:first-child{font:11.5px var(--mono)} .ah .ty{font-weight:600} .ah .ALARM{color:var(--red)} .ah .CLEAR{color:var(--green)} .ah .ACK,.ah .SHELVE,.ah .UNSHELVE{color:var(--amber)} #ahList{max-height:420px;overflow:auto;margin-top:8px}
 .ev .MINOR{color:var(--amber)}
 #statusbar .sb-min{border:0;background:none;box-shadow:none;padding:0 4px;min-height:0;height:22px;font:600 12px var(--sans);color:var(--amber);cursor:pointer} #statusbar .sb-min[hidden]{display:none}
+
+/* ---------- lessons ---------- */
+.lesson .goal{font:500 16px/1.5 var(--sans);margin:2px 0 10px;max-width:62ch}
+.lopts{display:flex;flex-wrap:wrap;gap:8px 18px;margin-bottom:12px}
+.lsec{display:flex;align-items:center;gap:10px;margin:0 0 6px}
+.lsec h3{margin:0;flex:1;font:650 16px/1.3 var(--sans)}
+.lsec .n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font:700 13px/24px var(--sans);text-align:center}
+.lesson summary .lsec{display:inline-flex;vertical-align:middle;margin:0}
+.lesson .prose p{max-width:68ch}
+.lesson code{font-family:var(--mono);font-size:12.5px;background:var(--surface-2);border:1px solid var(--line);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+.lesson pre,.solview pre{white-space:pre;overflow-x:auto;font:12.5px/1.55 var(--mono)}
+.exbox{border:1px solid var(--line);border-radius:var(--r-s);padding:10px 12px;margin:12px 0 4px;background:var(--surface-2)}
+.exbox .exh{font-size:13.5px;margin-bottom:8px} .exbox>p{margin:8px 0 0}
+.ldfig{display:flex;flex-direction:column;gap:8px}
+.ldfig .rung{margin:0} .ldfig .el{cursor:default;pointer-events:none}
+.jobs,.steps,.tests{margin:6px 0;padding-left:26px;font-size:14px;line-height:1.55}
+.jobs li,.steps li{margin:6px 0;padding-left:4px;max-width:70ch}
+.jobs li::marker,.steps li::marker{font-weight:650;color:var(--muted)}
+.jobs li.pass::marker{color:var(--green)} .jobs li.fail::marker{color:var(--red)}
+.iod{margin-top:12px} .iod summary{font-weight:600;font-size:13.5px}
+.lesson table.io{width:100%;border-collapse:collapse;margin:8px 0;font-size:13px}
+.lesson table.io td{padding:6px 8px 6px 0;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.45}
+.lesson table.io td:first-child{width:1%;white-space:nowrap;padding-right:14px}
+.lesson table.io td small{display:block;color:var(--muted);font:11px var(--mono);margin-top:2px}
+.lesson table.io tr.g th{text-align:left;padding:12px 0 4px;font:600 12.5px var(--sans);color:var(--muted);background:none;border-bottom:1px solid var(--line)}
+.lesson table.io tr.off{opacity:.55} .lesson .keep{font-weight:600;color:var(--accent)}
+.stuck{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.tests{list-style:none;padding:0}
+.tests>li{display:flex;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)} .tests>li:last-child{border-bottom:0}
+.tests .st{flex:none;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line-2);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.tests li.pass .st{background:var(--green);border-color:var(--green);color:#fff} .tests li.pass .st::before{content:"✓"}
+.tests li.fail .st{border-color:var(--red);color:var(--red)} .tests li.fail .st::before{content:"✕"}
+.tests .tb{flex:1;min-width:0} .tests .rt{font-weight:500}
+.tests dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:6px 0 0;font-size:13px;color:var(--muted)}
+.tests dt{font-weight:600} .tests dd{margin:0} .tests dd b{color:var(--text)}
+.tests .why{color:var(--red);margin:6px 0 2px;font-size:13.5px}
+.story{margin:6px 0} .story summary{font-size:12.5px;color:var(--accent);cursor:pointer}
+.story ol{list-style:none;margin:6px 0;padding:8px 10px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-s);font-size:12.5px}
+.story li{display:flex;gap:10px;padding:1px 0} .story .tm{flex:none;width:48px;text-align:right;color:var(--muted);font-family:var(--mono)}
+.story li.plc{color:var(--accent)} .story li.plc span:last-child::before{content:"→ "} .story li.end{font-weight:600;margin-top:4px}
+.recap ul{margin:6px 0 12px;padding-left:20px} .recap li{margin:4px 0}
+.lnav{margin:12px 0 24px;flex-wrap:wrap;gap:8px}
+.solview{max-height:60vh;overflow:auto} .solview h4{margin:12px 0 6px}
+.tests li.wait .st{border-style:dashed} .tests li.wait .why{color:var(--muted)}
+.given{background:var(--accent-soft);border-radius:var(--r-s);padding:8px 12px;margin:10px 0;font-size:13.5px}
