@@ -162,41 +162,68 @@ const MODES = (() => {
     return passed && m.quality ? gradeCard(m) : `<div class="card"><h3 style="margin:0">After you pass: the grade</h3><p class="muted small" style="margin:4px 0 6px">Meeting every rule passes the lesson and gives 60 points. The rest comes from these. They never stop you from passing.</p>
       <ul class="gnotes">${list.map(([t, p]) => `<li>${t} <span class="muted">(${p} points)</span></li>`).join('')}</ul></div>`;
   }
+  const STEPS = ['Idea', 'Job', 'Build', 'Test'];
+  let page = null;             // phones show one part of a lesson at a time: { id, n }
+  function pageOf(m) { if (!page || page.id !== m.id) { let n = 0; try { n = +(JSON.parse(localStorage.getItem('plcf.page') || '{}')[m.id]) || 0; } catch (e) {} page = { id: m.id, n: n || (m.results ? 4 : 1) }; } return page.n; }
+  function toPage(n, keep) {
+    page = { id: M.id, n };
+    try { const o = JSON.parse(localStorage.getItem('plcf.page') || '{}'); o[M.id] = n; localStorage.setItem('plcf.page', JSON.stringify(o)); } catch (e) {}
+    const el = $('#mission .lesson'); if (!el) return; el.dataset.p = n;
+    $$('#mission [data-pg]').forEach(b => { const on = +b.dataset.pg === n; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'step' : 'false'); });
+    if (!keep && document.documentElement.classList.contains('phone')) window.scrollTo(0, 0);
+  }
+  /** "on the I/O tab" becomes a link that goes there, to the right sensor if one is named */
+  const TABS = { 'I/O': 'io', Tags: 'tags', Trend: 'trend', HMI: 'hmi' };
+  function tabLinks(h) {
+    const tag = (/<code>(A?I_\w+)<\/code>/.exec(h) || [, ''])[1];
+    return h.replace(/(?:<b>)?\b(I\/O|Tags|Trend|HMI)(?:<\/b>)? tab\b/g, (x, n) => `<button class="tlink" data-tab="${TABS[n]}" data-tag="${n === 'I/O' ? tag : ''}">${n} tab</button>`);
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.tlink'); if (!b) return;
+    if ($(`#tabs [data-t="${b.dataset.tab}"]`).classList.contains('lt-hide')) { S.allTabs = true; applyTabs(); }
+    setTab(b.dataset.tab);
+    if (b.dataset.tag) setTimeout(() => { const c = [...$$('.sensor')].find(x => [...x.querySelectorAll('input')].some(i => i.value === b.dataset.tag)); if (c) { c.scrollIntoView({ block: 'center' }); c.animate([{ boxShadow: '0 0 0 3px var(--accent)' }, { boxShadow: '0 0 0 0 transparent' }], 1800); } }, 150);
+  });
   function renderLesson() {
     const m = M, eng = can('engineer'), ld = m.lang === 'LD', res = id => (m.results || []).find(r => r.id === id);
     const passed = m.rules.filter(r => (res(r.id) || {}).pass).length, all = !!m.results && passed === m.rules.length, firstBad = m.rules.find(r => mark(res(r.id)) === 'fail');
     const h = (n, t, extra = '') => `<div class="lsec"><span class="n">${n}</span><h3>${t}</h3>${extra}</div>`;
-    $('#mission').innerHTML = `<div class="mission lesson">
-      <div class="mhead"><span class="chipk lesson">Lesson ${m.index} of ${m.total}</span><span class="crumb">${esc(m.unit)} · about ${m.minutes} min</span>${m.capstone ? '<span class="chipk cap">project</span>' : ''}${m.real ? '<span class="chipk real">realistic ✓</span>' : ''}${m.done ? '<span class="chipk sandbox">passed</span>' : ''}</div>
+    $('#mission').innerHTML = `<div class="mission lesson" data-p="${pageOf(m)}">
+      <div class="lsteps" role="group" aria-label="Parts of this lesson">${STEPS.map((t, i) => `<button data-pg="${i + 1}"><i>${i + 1}</i>${t}</button>`).join('')}</div>
+      <div data-s="1"><div class="mhead"><span class="chipk lesson">Lesson ${m.index} of ${m.total}</span><span class="crumb">${esc(m.unit)} · about ${m.minutes} min</span>${m.capstone ? '<span class="chipk cap">project</span>' : ''}${m.real ? '<span class="chipk real">realistic ✓</span>' : ''}${m.done ? '<span class="chipk sandbox">passed</span>' : ''}</div>
       <h2>${esc(m.title)}</h2><p class="goal">${m.goal}</p>
-      <div class="lopts"><span class="row"><span class="small muted">Language</span>${langSeg(m.lang, 'mlang')}</span><span class="row"><span class="small muted">Difficulty</span>${diffSeg(m.allow.diff, 'mdiff')}</span></div>
-      ${all ? `<div class="done-banner"><span class="big">✓</span><div><b>Every rule is met. Lesson passed.</b><div class="small muted">${m.solutionViewed ? 'You looked at the reference solution. Try the next one without it.' : m.hints.length ? `Passed with ${m.hints.length} hint${m.hints.length > 1 ? 's' : ''}.` : 'Passed without hints.'}</div></div><span class="grow"></span>${m.next ? '<button class="primary" id="mNext">Next lesson →</button>' : '<b>That was the last one.</b>'}</div>
-        <div class="card recap"><h3>What to take away</h3><ul>${m.recap.map(x => `<li>${x}</li>`).join('')}</ul><button id="mSol2">Compare with the reference program</button></div>` : ''}
+      <div class="lopts"><span class="row"><span class="small muted">Language</span>${langSeg(m.lang, 'mlang')}</span><span class="row"><span class="small muted">Difficulty</span>${diffSeg(m.allow.diff, 'mdiff')}</span></div></div>
+      ${all ? `<div data-s="4"><div class="done-banner"><span class="big">✓</span><div><b>Every rule is met. Lesson passed.</b><div class="small muted">${m.solutionViewed ? 'You looked at the reference solution. Try the next one without it.' : m.hints.length ? `Passed with ${m.hints.length} hint${m.hints.length > 1 ? 's' : ''}.` : 'Passed without hints.'}</div></div><span class="grow"></span>${m.next ? '<button class="primary" id="mNext">Next lesson →</button>' : '<b>That was the last one.</b>'}</div>
+        <div class="card recap"><h3>What to take away</h3><ul>${m.recap.map(x => `<li>${x}</li>`).join('')}</ul><button id="mSol2">Compare with the reference program</button></div></div>` : ''}
 
-      <details class="card prose" ${m.done || m.results ? '' : 'open'}><summary>${h(1, 'The idea')}</summary>${m.idea.map(p => `<p>${p}</p>`).join('')}
+      <details class="card prose" data-s="1" ${(m.done || m.results) && !document.documentElement.classList.contains('phone') ? '' : 'open'}><summary>${h(1, 'The idea')}</summary>${m.idea.map(p => `<p>${p}</p>`).join('')}
         <div class="exbox"><div class="exh"><b>Example from another machine.</b> ${m.ex.what}</div>${m.ex.st ? `<pre>${esc(m.ex.st)}</pre>` : ''}${m.ex.rungs ? LDE.figure(m.ex.rungs) : ''}<p class="muted small">The tags in this example don't exist in your lesson. Use the pattern, with the tags from the list below.</p></div></details>
 
-      <div class="card">${h(2, 'The job')}
+      <div class="card" data-s="2">${h(2, 'The job')}
         <p class="muted small" style="margin:2px 0 4px">Your program passes when all of these are true. Nothing else is tested.</p>
         <ol class="jobs">${m.rules.map(r => `<li class="${mark(res(r.id))}">${r.text}</li>`).join('')}</ol>
         ${m.given ? `<div class="given"><b>Already done for you.</b> ${m.given}</div>` : ''}
         <details class="iod" ${m.done ? '' : 'open'}><summary>Tags you work with</summary><table class="io">${ioRows(m.io.inputs, 'Inputs: read these')}${ioRows(m.io.outputs, 'Outputs: write these')}${ioRows(m.io.vars.filter(v => !v.missing), 'Already declared for you')}${ioRows(m.io.vars.filter(v => v.missing), 'You declare these')}</table>
           <p class="muted small">You can add more tags of your own at any time.</p></details></div>
 
-      <div class="card">${h(3, 'Build it', '<button id="mProg">Open the program</button>')}
+      <div class="card" data-s="3">${h(3, 'Build it', '<button id="mProg">Open the program</button>')}
         <ol class="steps">${m.steps.map(x => `<li>${x}</li>`).join('')}</ol>
         <div class="stuck">${m.allow.diff === 'realistic' ? '<span class="small muted">Realistic mode: no hints and no solution.</span>' : `<span class="small muted">Stuck?</span><button id="mHint" ${m.hints.length >= m.allow.hints ? 'disabled' : ''}>${m.hints.length ? 'Another hint' : 'Show a hint'} (${m.hints.length}/${m.hintCount})</button><button id="mSol" class="ghost" ${eng && m.allow.solution ? '' : 'disabled'}>Reference program</button>
           ${m.allow.diff === 'moderate' ? `<span class="small muted">${m.allow.hints > m.hints.length ? 'A hint is available.' : m.hints.length < m.hintCount ? 'Each check unlocks one hint.' : ''} ${m.allow.solution ? '' : `The reference program unlocks after 3 checks (${m.allow.checks}/3).`}</span>` : ''}`}</div>${hintsHtml(m.hints)}</div>
 
-      <div class="card" id="mTest">${h(4, 'Try it, then check it', '<button id="mPlant" class="plant-go">Go to the machine</button>')}
+      <div class="card" id="mTest" data-s="4">${h(4, 'Try it, then check it', '<button id="mPlant" class="plant-go">Go to the machine</button>')}
         <p class="muted small" style="margin:2px 0 6px">Press <b>Download</b> in the Program tab first. Then test each rule by hand on the live machine. The check runs the same rules on a copy of it.${m.allow.sim === false ? ' In Realistic mode you can\'t set levels or cause faults yourself, but the check does.' : ''}</p>
         <ol class="tests">${m.rules.map(r => { const x = res(r.id); return `<li class="${mark(x)}"><span class="st"></span><div class="tb"><div class="rt">${r.text}</div>
           ${x && !x.pass ? `<div class="why">${x.waits ? '' : '<b>What went wrong:</b> '}${esc(x.msg)}</div>` : ''}${story(x, x && !x.pass && r === firstBad)}
-          <dl><dt>Try</dt><dd>${r.how}</dd><dt>You should see</dt><dd>${r.see}</dd></dl></div></li>`; }).join('')}</ol>
+          <dl><dt>Try</dt><dd>${tabLinks(r.how)}</dd><dt>You should see</dt><dd>${r.see}</dd></dl></div></li>`; }).join('')}</ol>
         <div class="mbar"><button class="primary" id="mCheck" ${eng ? '' : 'disabled'}>Check my program</button><span class="small muted">${m.results ? `Last check: ${passed} of ${m.rules.length} rules met.` : 'Not checked yet.'}</span></div></div>
-      ${gradeHtml(m, all)}
-      <div class="row between lnav">${m.prev ? '<button id="mPrev" class="ghost">← Previous</button>' : '<span></span>'}<span class="row"><button id="mAll" class="ghost">All lessons</button><button id="mAgain" class="ghost" ${eng ? '' : 'disabled'}>Start this lesson over</button></span>${m.next ? '<button id="mNext2" class="ghost">Next →</button>' : '<span></span>'}</div>
+      <div class="pnext">${[[1, 'The job'], [2, 'Build it']].map(([n, t]) => `<button class="primary" data-s="${n}" data-to="${n + 1}">Next: ${t} →</button>`).join('')}<button class="primary" data-s="3" id="mProg2">Open the program →</button></div>
+      <div data-s="4">${gradeHtml(m, all)}</div>
+      <div class="row between lnav" data-s="4">${m.prev ? '<button id="mPrev" class="ghost">← Previous</button>' : '<span></span>'}<span class="row"><button id="mAll" class="ghost">All lessons</button><button id="mAgain" class="ghost" ${eng ? '' : 'disabled'}>Start this lesson over</button></span>${m.next ? '<button id="mNext2" class="ghost">Next →</button>' : '<span></span>'}</div>
     </div>`;
+    toPage(pageOf(m), true);
+    $$('#mission [data-pg]').forEach(b => b.onclick = () => toPage(+b.dataset.pg)); $$('#mission [data-to]').forEach(b => b.onclick = () => toPage(+b.dataset.to));
+    $('#mProg2').onclick = () => setTab('program');
     $('#mCheck').onclick = async e => {
       if (S.editorDirty) toast('Your editor has changes that are not downloaded. The check uses what is in the PLC.');
       e.target.disabled = true; e.target.textContent = 'Checking…';
@@ -325,7 +352,7 @@ const MODES = (() => {
   function onProject(wsChanged) {
     document.body.dataset.kind = S.info.kind;
     $('#wsBtn').innerHTML = `<span class="chipk ${S.info.kind}">${{ lesson: 'Lesson', challenge: 'Challenge', sandbox: 'My machine', practice: 'Practice' }[S.info.kind]}</span><span class="nm">${esc(S.info.wsName)}</span>`;
-    if (wsChanged) S.allTabs = false;
+    if (wsChanged) { S.allTabs = false; SCROLL = {}; }
     applyTabs();
     const tab = document.body.dataset.tab;
     if ((tab === 'mission' && !['lesson', 'challenge'].includes(S.info.kind)) || (tab === 'build' && S.info.kind !== 'sandbox')) setTab(defaultTab());
@@ -343,5 +370,7 @@ const MODES = (() => {
     const cur = $(`#tabs [data-t="${document.body.dataset.tab}"]`);
     if (cur && cur.classList.contains('lt-hide')) setTab('mission');
   }
-  return { applyTabs, openHome, closeHome, renderMission, renderBuild, onProject, tick, defaultTab };
+  /** the current lesson, loaded if needed (for the strip on phones) */
+  async function lesson() { if (S.info.kind !== 'lesson') return null; if (!M || 'lesson-' + M.id !== S.info.ws) await loadMission(); return M && M.kind === 'lesson' ? M : null; }
+  return { lesson, toPage, tabLinks, current: () => M, applyTabs, openHome, closeHome, renderMission, renderBuild, onProject, tick, defaultTab };
 })();

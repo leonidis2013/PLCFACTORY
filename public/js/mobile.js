@@ -13,11 +13,11 @@ const MOBILE = (() => {
   const svg = k => `<svg viewBox="0 0 16 16">${IC[k] || ''}</svg>`;
   const nav = document.createElement('nav'); nav.id = 'mnav'; nav.setAttribute('aria-label', 'Sections'); document.body.appendChild(nav);
   const tabBtn = t => document.querySelector(`#tabs [data-t="${t}"]`);
-  const label = t => tabBtn(t).firstChild.textContent.trim();
+  const label = t => { const k = document.body.dataset.kind; return t === 'mission' ? (k === 'lesson' ? 'Lesson' : 'Job') : t === 'plant' && (k === 'lesson' || k === 'sandbox') ? 'Machine' : tabBtn(t).firstChild.textContent.trim(); };
   const exists = t => { const b = tabBtn(t), k = document.body.dataset.kind; return b && !b.hidden && (t !== 'mission' || k === 'lesson' || k === 'challenge') && (t !== 'build' || k === 'sandbox'); };
   const extra = t => tabBtn(t).classList.contains('lt-hide');
   const ORDER = ['mission', 'build', 'plant', 'program', 'hmi', 'tags', 'alarms', 'io', 'trend', 'learn', 'settings'];
-  const main = () => ORDER.filter(t => exists(t) && !extra(t)).slice(0, 4);
+  const main = () => { const o = document.body.dataset.kind === 'lesson' ? ['mission', 'program', 'plant'].concat(ORDER.slice(4)) : ORDER; return o.filter(t => exists(t) && !extra(t)).slice(0, 4); };
   let key = '';
   function draw() {
     const tab = document.body.dataset.tab, m = main(), n = document.getElementById('almBadge').textContent, k = [tab, m, n].join('|');
@@ -40,8 +40,42 @@ const MOBILE = (() => {
     if ($('#moUser')) $('#moUser').onclick = () => { closeModal(); $('#userBtn').click(); };
     $('#moClose').onclick = closeModal;
   }
-  setInterval(() => { if (is('phone')) draw(); }, 250);
+
+  // ---------- lessons: the current step or rule stays on screen while you program or run the machine ----------
+  const coach = document.createElement('div'); coach.id = 'coach'; coach.hidden = true; document.getElementById('layout').before(coach);
+  const at = {}; let ckey = '', small = false;
+  async function strip() {
+    const tab = document.body.dataset.tab, L = S.info && S.info.kind === 'lesson' && is('phone') && !['mission', 'learn', 'settings', 'alarms'].includes(tab) ? await MODES.lesson() : null;
+    if (!L) { coach.hidden = true; ckey = ''; return; }
+    const build = tab === 'program', list = build ? L.steps : L.rules, id = L.id + (build ? 's' : 'r'), i = Math.min(at[id] || 0, list.length - 1), last = i === list.length - 1;
+    const bad = r => { const x = (L.results || []).find(y => y.id === r.id); return x ? (x.pass ? ' ok' : ' no') : ''; };
+    const k = [id, i, L.lang, small, JSON.stringify((L.results || []).map(r => r.pass))].join(); if (k === ckey && !coach.hidden) return; ckey = k;
+    coach.hidden = false; coach.classList.toggle('small', small);
+    coach.innerHTML = `<button data-c="-1" aria-label="Previous" ${i ? '' : 'disabled'}>‹</button><div class="ct" data-c="0"><b class="${build ? '' : bad(list[i])}">${build ? 'Step' : 'Rule'} ${i + 1} of ${list.length}</b>
+      <span>${build ? list[i] : `${MODES.tabLinks(list[i].how)} <i>You should see: ${list[i].see}</i>`}</span></div><button data-c="1" class="${last ? 'end' : ''}">${last ? (build ? 'Try it' : 'Check') : '›'}</button>`;
+    coach.querySelectorAll('[data-c]').forEach(b => b.onclick = e => {
+      const d = +b.dataset.c; if (e.target.closest('.tlink')) return;
+      if (!d) small = !small;
+      else if (d > 0 && last) { if (build) setTab('plant'); else { MODES.toPage(4, true); setTab('mission'); } return; }
+      else at[id] = i + d;
+      strip();
+    });
+  }
+  // live values of the lesson's tags, next to the buttons that change them
+  const watch = document.createElement('div'); watch.id = 'watch'; watch.hidden = true; document.getElementById('sbPanel').after(watch);
+  let wkey = '';
+  function values() {
+    const L = S.info && S.info.kind === 'lesson' && document.body.dataset.tab === 'plant' ? MODES.current() : null;
+    if (!L || L.kind !== 'lesson') { watch.hidden = true; wkey = ''; return; }
+    const v = L.io.inputs.concat(L.io.outputs, L.io.vars).filter(t => !t.unused && ['BOOL', 'INT', 'REAL'].includes(t.type)), k = L.id + v.map(t => t.tag);
+    if (k !== wkey) { wkey = k; watch.innerHTML = '<div class="ttl">Live tags</div><div class="wv">' + v.map(t => `<div data-w="${esc(t.tag)}"><span>${esc(t.tag)}</span><b></b></div>`).join('') + '</div>'; }
+    watch.hidden = false;
+    watch.querySelectorAll('[data-w]').forEach(e => { const x = App.val(e.dataset.w), t = x === undefined ? 'not in PLC' : typeof x === 'boolean' ? (x ? 'TRUE' : 'FALSE') : String(Number.isInteger(x) ? x : (+x).toFixed(1)), b = e.lastChild; if (b.textContent !== t) b.textContent = t; e.classList.toggle('on', x === true); });
+  }
+  const calm = () => { const s = S.snap, m = document.querySelector('#statusbar .sb-min'); return !!s && s.plc === 'RUN' && !/active/.test(document.getElementById('sbForce').textContent) && (!m || m.hidden); };
+  setInterval(() => { if (!is('phone')) return; draw(); if (!S.info) return; strip(); values(); root.classList.toggle('calm', calm()); }, 250);
   new MutationObserver(() => draw()).observe(document.body, { attributes: true, attributeFilter: ['data-tab', 'data-kind'] });
+  document.addEventListener('click', e => { if (document.body.classList.contains('pmore') && !e.target.closest('#tab-program>.toolbar,#unitHead,#declBox,#modal')) document.body.classList.remove('pmore'); });
 
   // ---------- on-screen keyboard: keep bars above it ----------
   const vv = window.visualViewport;

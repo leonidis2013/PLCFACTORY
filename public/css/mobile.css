@@ -73,8 +73,6 @@ html.phone #toast{bottom:calc(var(--nav) + 36px);width:max-content;max-width:92v
 html.phone.kbopen #toast{bottom:calc(var(--kb) + 66px)}
 
 /* program */
-html.phone #tab-program>.toolbar{display:grid;grid-template-columns:repeat(4,1fr)}
-html.phone #tab-program>.toolbar button{padding:6px 2px} html.phone #dlBtn{grid-column:span 2} html.phone #progStat{grid-column:span 3;align-self:center;text-align:right}
 html.phone .unitbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-12px;padding-right:12px} html.phone .unit{flex:none}
 html.phone .editor{height:56vh;height:56dvh} html.phone.kbopen .editor{height:calc(100dvh - var(--kb) - 120px);min-height:170px}
 html.phone .unithead input{width:150px} html.phone .unithead .tagk{display:none}
@@ -139,3 +137,67 @@ html.phone .nettools #netConn{order:-3} html.phone .nettools #netVer{order:-2} h
 /* 3.3 */
 html.phone .trt tr:not(.grp)>:nth-child(2){width:auto;padding:8px 6px;font-size:inherit} html.phone .trt th:nth-child(n){width:auto} html.phone .trt td.nm,html.phone .trt th:first-child{width:34%}
 html.phone .almrow{grid-template-columns:auto 1fr auto;gap:4px 8px} html.phone .almrow>:nth-child(1){grid-area:1/1;justify-self:start;padding-left:10px;padding-right:10px} html.phone .almrow>:nth-child(2){grid-area:1/2;align-self:center} html.phone .almrow>:nth-child(3){grid-area:2/1/3/3} html.phone .almrow>:nth-child(4){grid-area:1/3/3/4;align-self:center}
+
+/* ---------- 3.4.1: one-handed phone use ---------- */
+.lsteps,.pnext,.rmore,#progMore,#coach,#watch{display:none}
+.tlink{display:inline;border:0;background:none;box-shadow:none;padding:0;color:var(--accent);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px}
+html.touch .tlink{min-height:0;padding:6px 2px;margin:-6px -2px}
+html.phone.calm #statusbar{display:none}
+html.phone header button{min-height:40px} html.phone #menuBtn{min-width:44px} html.phone .brand small{display:none}
+html.touch .seg button,html.touch .osel button{min-height:42px} html.touch .osel button{min-width:60px}
+
+/* lesson: one part at a time */
+html.phone .lsteps{display:grid;grid-template-columns:repeat(4,1fr);position:sticky;top:calc(48px + var(--safe-t));z-index:15;margin:0 calc(-12px - var(--safe-r)) 10px calc(-12px - var(--safe-l));background:var(--surface);border-bottom:1px solid var(--line-2)}
+.lsteps button{border:0;border-radius:0;background:none;box-shadow:none;min-height:46px;padding:0 2px;color:var(--muted);font:500 13.5px var(--sans)} .lsteps button i{font-style:normal;margin-right:5px;opacity:.7}
+.lsteps button.on{color:var(--accent);font-weight:650;box-shadow:inset 0 -3px 0 var(--accent)}
+html.phone .lesson[data-p="1"] [data-s]:not([data-s="1"]),html.phone .lesson[data-p="2"] [data-s]:not([data-s="2"]),html.phone .lesson[data-p="3"] [data-s]:not([data-s="3"]),html.phone .lesson[data-p="4"] [data-s]:not([data-s="4"]){display:none}
+html.phone .pnext{display:block;margin:14px 0} html.phone .pnext button{width:100%;min-height:50px;font-size:15.5px}
+html.phone .lesson .n{display:none} html.phone .lesson h2{font-size:21px} html.phone .lesson .card{padding:14px}
+html.phone .lesson summary .lsec{display:inline-flex}
+html.phone #mTest .mbar{position:sticky;bottom:calc(var(--nav) + 0px);margin:0 -14px -14px;padding:10px 14px;background:var(--surface);border-top:1px solid var(--line);display:flex;flex-direction:row;align-items:center;gap:12px;z-index:6} html.phone #mCheck{min-height:48px;flex:none}
+html.phone .tests dl{grid-template-columns:1fr;gap:0} html.phone .tests dd{margin-bottom:6px} html.phone .lesson table.io{display:table}
+html.phone .lnav{display:grid;grid-template-columns:1fr 1fr} html.phone .lnav>.row{grid-column:1/-1;grid-row:2;justify-content:space-between} html.phone .lnav>:last-child{text-align:right}
+
+/* strip with the current step (program) or rule (machine) */
+html.phone #coach:not([hidden]){display:flex;align-items:stretch;position:sticky;top:calc(48px + var(--safe-t));z-index:16;background:var(--accent-soft);background:color-mix(in srgb,var(--accent) 12%,var(--surface));border-bottom:1px solid var(--accent-line);margin-bottom:10px}
+#coach button[data-c]{flex:none;width:48px;min-height:48px;border:0;border-radius:0;background:none;box-shadow:none;font:500 26px/1 var(--sans);color:var(--accent);padding:0} #coach button[data-c]:disabled{opacity:.25} #coach button.end{width:62px;font:650 14px var(--sans)}
+#coach .ct{flex:1;min-width:0;padding:8px 0;font-size:13.5px;line-height:1.42;overflow-wrap:break-word} #coach .ct b:first-child{display:block;font:650 12px var(--sans);color:var(--accent)} #coach .ct b.ok::after{content:" ✓";color:var(--green)} #coach .ct b.no::after{content:" ✕";color:var(--red)}
+#coach .ct i{font-style:normal;color:var(--muted)} #coach code{font:12.5px var(--mono);background:var(--surface);border-radius:4px;padding:0 3px}
+#coach.small .ct span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.phone body.home-open #coach,html.phone.kbopen #coach,html.phone body[data-tab=program]:has(.ldprops) #coach{display:none}
+
+/* program: tools at the bottom, within reach */
+html.phone body[data-tab=program]{padding-bottom:calc(var(--nav) + 84px)}
+html.phone #tab-program>.toolbar{position:fixed;left:0;right:0;bottom:var(--nav);z-index:34;margin:0;display:grid;grid-template-columns:repeat(12,1fr);gap:8px;padding:8px calc(12px + var(--safe-r)) 8px calc(12px + var(--safe-l));background:var(--surface);border-top:1px solid var(--line-2)}
+html.phone:not(.calm) #tab-program>.toolbar{bottom:calc(var(--nav) + 24px)}
+html.phone #tab-program>.toolbar>*{grid-column:span 4;display:none;padding:6px 2px;min-height:46px}
+html.phone #undoBtn,html.phone #redoBtn,html.phone #progMore,html.phone #dlBtn{display:block!important;order:5} html.phone #undoBtn,html.phone #redoBtn,html.phone #progMore{grid-column:span 2!important;font-size:20px} html.phone #progMore{order:6} html.phone #dlBtn{grid-column:span 6!important;order:7;font-size:15px}
+html.phone #dlBtn.same{background:var(--surface);color:var(--green);border-color:var(--line-2)}
+html.phone body.pmore #tab-program>.toolbar>*{display:block} html.phone body.pmore #tab-program>.toolbar>#progStat{grid-column:1/-1!important;min-height:0;text-align:center;order:-1}
+html.phone.kbopen #tab-program>.toolbar{display:none}
+html.phone #unitHead:not(:has(#aoiMon)){display:none} html.phone body.pmore #unitHead{display:flex} html.phone #declBox.none{display:none} html.phone body.pmore #declBox.none{display:block}
+html.phone .unitbar{margin-bottom:8px} html.phone .ld{padding:4px 6px}
+html.phone .rmore{display:block;margin-left:auto;min-width:44px;font-size:18px;border:0;background:none;box-shadow:none;padding:0} html.phone .rtools{display:none;width:100%;gap:8px} html.phone .rung.tools .rtools{display:flex} html.phone .rtools button{flex:1;min-height:44px}
+html.phone .add{min-width:44px;min-height:44px} html.phone .lrow>.add{margin-top:9px} html.phone .addb{min-height:42px}
+
+/* instruction sheet: tap, don't type */
+html.phone .ldprops{gap:8px 10px;max-height:min(62vh,440px);padding-top:10px} html.phone .ldprops .insel{display:none}
+.pick{grid-column:1/-1;display:flex;gap:8px;min-width:0} .pick button{flex:none;min-height:44px;font:500 13.5px var(--mono);padding:0 12px;box-shadow:none}
+.pick.ins{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px} .pick.tags{flex-wrap:wrap;max-height:152px;overflow-y:auto;overscroll-behavior:contain}
+.pick button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.insname,.pickh{grid-column:1/-1;font-size:12.5px;color:var(--muted)} .pickh{font-weight:600;color:var(--text)} .insname{margin-top:-2px}
+html.phone .ldprops [data-p=close]{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* machine: buttons and values without scrolling */
+html.phone body[data-kind=lesson] #view3d{height:27vh;height:27dvh;min-height:150px} html.phone body[data-kind=lesson] #plantSec #glHint{display:none}
+html.phone #watch:not([hidden]){display:block;margin:12px 0;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)} #watch .ttl{font:600 12.5px var(--sans);color:var(--muted);margin-bottom:4px}
+#watch .wv{display:grid;grid-template-columns:1fr 1fr;gap:0 16px} #watch .wv>div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font:12.5px var(--mono);min-width:0} #watch .wv span{overflow:hidden;text-overflow:ellipsis} #watch .wv b{color:var(--muted);font-weight:600} #watch .wv .on b{color:var(--green)}
+html.touch .opb{width:60px;height:60px}
+
+/* home: get to the lessons quickly */
+html.phone .home .lead,html.phone .mode-card>span:not(.meta){display:none} html.phone .home h1{font-size:20px} html.phone .mode-card{min-height:0;gap:4px} html.phone .mode-card .ic{width:34px;height:34px}
+html.phone .home .modes{grid-template-columns:repeat(4,1fr);gap:8px} html.phone .mode-card{padding:10px 6px;align-items:center;text-align:center;font-size:12.5px} html.phone .mode-card .meta,html.phone .mode-card .prog{display:none}
+html.phone .lrow>[data-a=delrow]{display:none} html.phone .lrow>.add{min-width:36px;padding:0} html.phone .rung .wseg:not(.fill){min-width:4px;width:4px;flex-basis:4px} html.phone .rung .wseg.fill,html.phone .rung .wseg.mid{min-width:4px}
+html.phone body.pmore #exampleBtn{grid-column:span 8} html.phone #mProg{display:none}
+html.phone #hmiFullBtn::after{content:" Full screen"} html.phone #hmiFullBtn{border:1px solid var(--accent);color:var(--accent);font-size:14px;padding:0 12px} html.phone #hmiTheme{max-width:130px}
+@media (max-height:500px) and (orientation:landscape){html.phone #coach:not([hidden]){position:static} html.phone #undoBtn,html.phone #redoBtn,html.phone #progMore,html.phone #dlBtn{min-height:40px!important} html.phone #tab-program>.toolbar{padding-top:4px;padding-bottom:4px}}

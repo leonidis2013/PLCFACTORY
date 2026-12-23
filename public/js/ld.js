@@ -119,7 +119,7 @@ const LDE = (() => {
       rungs.map((rg, r) => `<div class="rung${errRung === r + 1 ? ' err' : ''}" data-r="${r}">
         <div class="rhead"><span class="rn">${String(r + 1).padStart(3, '0')}</span>
           ${ed ? `<input class="rc" data-r="${r}" value="${esc2(rg.comment)}" placeholder="Rung comment…">` : `<span class="rc">${esc2(rg.comment)}</span>`}
-          ${ed ? `<span class="rtools"><button data-a="up" title="Move up">↑</button><button data-a="down" title="Move down">↓</button><button data-a="dup" title="Duplicate">⧉</button><button data-a="del" title="Delete rung" class="danger">✕</button></span>` : ''}
+          ${ed ? `<button class="rmore" data-a="tools" title="Move, copy or delete this rung" aria-label="Move, copy or delete this rung">⋯</button><span class="rtools"><button data-a="up" title="Move up">↑</button><button data-a="down" title="Move down">↓</button><button data-a="dup" title="Duplicate">⧉</button><button data-a="del" title="Delete rung" class="danger">✕</button></span>` : ''}
         </div>
         <div class="rbody">
           <div class="rail"></div>
@@ -140,7 +140,7 @@ const LDE = (() => {
       </div>`).join('') +
       (ed ? `<div class="row" style="margin:8px 0"><button data-a="addrung" class="primary">＋ Rung</button><span class="muted small">Click or tap an element to edit it. Branches are OR'ed; contacts in a branch are AND'ed.</span></div>` : '');
     host.querySelectorAll('.rbody').forEach((b, i) => { if (sx[i]) b.scrollLeft = sx[i]; });
-    if (sel !== shown) { shown = sel; const e = sel && document.documentElement.classList.contains('phone') && host.querySelector('.el.sel'); if (e) e.scrollIntoView({ block: 'center', inline: 'center' }); }
+    if (sel !== shown) { shown = sel; if (sel && phone()) reveal(); }
     bind();
     update();
   }
@@ -160,8 +160,47 @@ const LDE = (() => {
     const fields = fieldsOf(el).map(([k, lab]) => k === 'op'
       ? `<label>${lab}<select data-f="op">${OPS.map(o => `<option ${el.op === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`
       : `<label>${lab}<input data-f="${k}" list="ldTags" value="${esc2(gv(el, k))}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join('');
-    return `<div class="ldprops"><label>Instruction<select data-f="t">${types.map(([v, l]) => `<option value="${v}" ${tv === v ? 'selected' : ''}>${esc2(l)}</option>`).join('')}</select></label>
+    return `<div class="ldprops">${phone() ? pickHtml(g, el, types, tv) : ''}<label class="insel">Instruction<select data-f="t">${types.map(([v, l]) => `<option value="${v}" ${tv === v ? 'selected' : ''}>${esc2(l)}</option>`).join('')}</select></label>
       ${fields}${newTagHtml(el)}<div class="row"><button data-p="left" title="Move left/up">◀</button><button data-p="right" title="Move right/down">▶</button><button data-p="del" class="danger">Delete</button>${String(el.a || '').trim() && opts.find ? '<button data-p="xref" title="Every place this tag is used">Where used</button>' : ''}<button data-p="close">Done</button></div></div>`;
+  }
+  /* ---- phones: choose instruction and tag by tapping instead of typing ---- */
+  const phone = () => document.documentElement.classList.contains('phone');
+  const SHORT = { NO: '] [ XIC', NC: ']/[ XIO', P: 'OSR ↑', N: 'OSF ↓', COIL: '( ) OTE', NCOIL: '(/) OTE', SET: '(L) OTL', RST: '(U) OTU' };
+  const BITS = ['NO', 'NC', 'P', 'N', 'ONS', 'COIL', 'NCOIL', 'SET', 'RST'], FBT = ['TON', 'TOF', 'TP', 'RTO', 'CTU', 'CTD'];
+  let field = null;            // operand the next tapped tag goes into
+  /** tags that fit an operand, the likely ones first */
+  function fitting(g, el, k) {
+    const type = n => (S.info.tags.find(t => t.name.toUpperCase() === n.toUpperCase()) || {}).type, out = g.kind === 'out', want = BITS.includes(el.t) ? 'bit' : FBT.includes(el.t) || el.t === 'RES' ? 'fb' : 'num';
+    const seen = new Set(), list = [];
+    const add = (n, ty) => { const N = n.toUpperCase(); if (seen.has(N) || /^(FirstScan|ScanCount|S:.*)$/i.test(n)) return; seen.add(N); list.push([n, ty]); };
+    const all = opts.tagNames().map(n => [n, type(n)]).concat((opts.drafts ? opts.drafts() : []).map(([n, t]) => [n, t]));
+    const isFb = t => FBT.includes(t);
+    if (want === 'fb') { if (k !== 'a') return []; all.filter(([, t]) => (el.t === 'RES' ? isFb(t) : t === el.t)).forEach(x => add(...x)); return list; }
+    if (want === 'bit') { all.filter(([n, t]) => t === 'BOOL' && !n.includes('.') && !(out && /^I_/.test(n))).forEach(x => add(...x)); if (!out) all.filter(([, t]) => isFb(t)).forEach(([n]) => add(n + '.DN', 'BOOL')); }
+    else all.filter(([n, t]) => ['INT', 'DINT', 'SINT', 'REAL'].includes(t) && !n.includes('.') && !((el.t === 'MOV' ? k === 'b' : k === 'c') && /^AI_/.test(n))).forEach(x => add(...x));
+    const rank = n => (/^Q_|^AO_/.test(n) ? (out ? 0 : 2) : /^I_|^AI_/.test(n) ? 0 : 1);
+    return list.map((x, i) => [x, rank(x[0]), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+  }
+  function pickHtml(g, el, types, tv) {
+    const F = fieldsOf(el).map(x => x[0]).filter(k => k !== 'op');
+    if (!F.includes(field)) field = F.find(k => !String(gv(el, k) || '').trim()) || F[0];
+    const tags = el.t === 'ST' ? [] : fitting(g, el, field), cur = String(gv(el, field) || '').toUpperCase(), lab = (fieldsOf(el).find(x => x[0] === field) || [, ''])[1];
+    return `<div class="pick ins" role="group" aria-label="Instruction">${types.map(([v, l]) => `<button data-ins="${esc2(v)}" class="${v === tv ? 'on' : ''}" title="${esc2(l)}">${esc2(SHORT[v] || v.replace('AOI:', ''))}</button>`).join('')}</div>
+      <div class="insname">${esc2(LOGIX[el.t] || BOXN[el.t] || el.b || el.t)}</div>
+      ${tags.length ? `<div class="pickh">${F.length > 1 ? `Tap a tag for “${esc2(lab.replace(/ \(.*/, ''))}”` : 'Tap a tag'}</div><div class="pick tags" role="group" aria-label="Tags">${tags.map(([n]) => `<button data-tg="${esc2(n)}" class="${n.toUpperCase() === cur ? 'on' : ''}">${esc2(n)}</button>`).join('')}</div>` : ''}`;
+  }
+  /** after a tag is chosen, go to the next empty instruction of the rung */
+  function nextEmpty(id) {
+    const r = id.split(':')[0], rg = pou.rungs[+r], ids = [];
+    (rg.rows || []).forEach((row, j) => row.forEach((e, i) => ids.push([`${r}:${j}:${i}`, e]))); (rg.post || []).forEach((e, i) => ids.push([`${r}:p:${i}`, e])); (rg.outs || []).forEach((e, i) => ids.push([`${r}:o:${i}`, e]));
+    const f = ids.find(([, e]) => !String(e.a || '').trim()); return f ? f[0] : id;
+  }
+  /** keep the selected instruction in view above the sheet */
+  function reveal() {
+    const e = host.querySelector('.el.sel'), sh = host.querySelector('.ldprops'); if (!e || !sh) return;
+    e.scrollIntoView({ block: 'nearest', inline: 'center' });
+    const top = document.querySelector('header').getBoundingClientRect().bottom, bot = sh.getBoundingClientRect().top, r = e.closest('.rbody').getBoundingClientRect();
+    window.scrollBy(0, (r.height < bot - top ? (r.top + r.bottom) / 2 : (e.getBoundingClientRect().top + e.getBoundingClientRect().bottom) / 2) - (top + bot) / 2);
   }
   /* Undeclared operands get a "create tag" form right in the instruction editor */
   const TYPES = ['BOOL', 'INT', 'DINT', 'REAL', 'STRING', 'TIME', 'TON', 'TOF', 'RTO', 'TP', 'CTU', 'CTD', 'R_TRIG', 'F_TRIG'];
@@ -187,12 +226,14 @@ const LDE = (() => {
   function changed() { opts.onChange(); render(); }
   function bind() {
     const ed = opts.editable;
-    host.querySelectorAll('.el').forEach(e => e.onclick = ev => { if (!ed) return; ev.stopPropagation(); sel = sel === e.dataset.id ? null : e.dataset.id; render(); const f = host.querySelector('.ldprops input'); if (f && !f.value && !document.documentElement.classList.contains('phone')) f.focus(); });
+    host.querySelectorAll('.el').forEach(e => e.onclick = ev => { if (!ed) return; ev.stopPropagation(); sel = sel === e.dataset.id ? null : e.dataset.id; field = null; render(); const f = host.querySelector('.ldprops input'); if (f && !f.value && !document.documentElement.classList.contains('phone')) f.focus(); });
     if (!ed) return;
     host.querySelectorAll('.rc').forEach(i => i.oninput = () => { pou.rungs[+i.dataset.r].comment = i.value; opts.onChange(); });
     host.querySelectorAll('[data-a]').forEach(b => b.onclick = ev => {
       ev.stopPropagation();
       const rEl = b.closest('.rung'), r = rEl ? +rEl.dataset.r : -1, rg = pou.rungs[r], a = b.dataset.a;
+      if (a === 'tools') { rEl.classList.toggle('tools'); return; }
+      field = null;
       if (a === 'addrung') { pou.rungs.push({ comment: '', rows: [[{ t: 'NO', a: '' }]], outs: [{ t: 'COIL', a: '' }] }); sel = `${pou.rungs.length - 1}:0:0`; }
       else if (a === 'up' && r > 0) { [pou.rungs[r - 1], pou.rungs[r]] = [pou.rungs[r], pou.rungs[r - 1]]; sel = null; }
       else if (a === 'down' && r < pou.rungs.length - 1) { [pou.rungs[r + 1], pou.rungs[r]] = [pou.rungs[r], pou.rungs[r + 1]]; sel = null; }
@@ -209,6 +250,15 @@ const LDE = (() => {
     if (pp) {
       const g = getEl(sel), el = g.list[g.i];
       pp.onclick = e => e.stopPropagation();
+      pp.querySelectorAll('[data-ins]').forEach(b => b.onclick = () => { const s = pp.querySelector('select[data-f="t"]'); field = null; s.value = b.dataset.ins; s.onchange(); });
+      pp.querySelectorAll('[data-tg]').forEach(b => b.onclick = () => {
+        sv(el, field, b.dataset.tg);
+        const F = fieldsOf(el).map(x => x[0]).filter(k => k !== 'op'), empty = F.find(k => !String(gv(el, k) || '').trim());
+        if (empty) field = empty; else { sel = nextEmpty(sel); if (getEl(sel).list[getEl(sel).i] !== el) field = null; }
+        changed();
+      });
+      if (phone()) pp.querySelectorAll('input[data-f]').forEach(i => i.addEventListener('focus', () => { field = i.dataset.f; }));
+      const on = pp.querySelector('.ins .on'); if (on) on.parentElement.scrollLeft = Math.max(0, on.offsetLeft - 80);
       pp.querySelectorAll('[data-f]').forEach(i => {
         const f = i.dataset.f;
         const apply = () => {

@@ -81,9 +81,12 @@ function fmtTag(t, v) {
 }
 
 // ---------- tabs ----------
+let SCROLL = {};
 function setTab(t) {
   if (t === 'plant' && matchMedia('(min-width:1150px)').matches) t = 'hmi';
-  if (document.body.dataset.tab !== t) window.scrollTo(0, 0);
+  // every tab remembers how far down you were
+  const was = document.body.dataset.tab, moved = was !== t;
+  if (moved) { SCROLL[was] = window.scrollY; window.scrollTo(0, 0); }
   document.body.dataset.tab = t;
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   try { localStorage.setItem('plcf.tab', t); } catch (e) {}
@@ -95,7 +98,8 @@ function setTab(t) {
   if (t === 'learn') $('#learn').innerHTML = LEARN.html(S.info, S.meta);
   if (t === 'program') renderProgram();
   if (t === 'settings') renderSettings();
-  if (t === 'mission') MODES.renderMission();
+  const wait = t === 'mission' ? MODES.renderMission() : null, y = moved && SCROLL[t];
+  if (y) Promise.resolve(wait).then(() => requestAnimationFrame(() => { if (document.body.dataset.tab === t) window.scrollTo(0, y); }));
   if (t === 'build') MODES.renderBuild();
 }
 $$('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.t));
@@ -472,13 +476,13 @@ function renderProgram() {
   };
   const ld = p && p.lang === 'LD';
   $('#stEditor').hidden = ld; $('#ldEditor').hidden = !ld;
-  const db = $('#declBox'), dc = $('#declCode'); db.hidden = !ld;
+  const db = $('#declBox'), dc = $('#declCode'); db.hidden = !ld; db.classList.toggle('none', ld && !p.decl && !aoi);
   if (ld) {
     if (db.dataset.for !== p.id) { db.dataset.for = p.id; db.open = !!aoi; }
     $('#declSum').textContent = aoi ? 'Parameters and local tags' : 'Program tags' + (p.decl ? '' : ' (none: this program uses Globals)');
     if (dc.value !== (p.decl || '')) dc.value = p.decl || ''; dc.readOnly = !eng; dc.rows = Math.min(16, Math.max(4, dc.value.split('\n').length + 1));
   }
-  if (ld) LDE.mount($('#ldEditor'), p, { editable: eng, onChange: () => edited(), tagNames: ldTagNames, isDeclared, val: EDT.val, aois: () => (S.units.aois || []).filter(a => a !== aoi).map(a => a.name), params: EDT.params, where: aoi ? 'this instruction' : 'Globals', find: EDT.find,
+  if (ld) LDE.mount($('#ldEditor'), p, { editable: eng, onChange: () => edited(), tagNames: ldTagNames, isDeclared, drafts: () => EDT.parseDecl([S.units.globals || '', EDT.declText(p)].join('\n')).map(d => [d.name, d.type]), val: EDT.val, aois: () => (S.units.aois || []).filter(a => a !== aoi).map(a => a.name), params: EDT.params, where: aoi ? 'this instruction' : 'Globals', find: EDT.find,
     declare: (n, t) => { declareTag(n, t); toast(`${n} : ${t} added to ${aoi ? 'the local tags' : 'Globals'} — Download to use it`); } });
   else { if (code.value !== unitText()) code.value = unitText(); code.readOnly = !eng; renderGutter(S.errLine); }
   progStatus();
@@ -592,7 +596,8 @@ code.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); download(false); }
 });
 function progStatus(msg) {
-  const el = $('#progStat');
+  const el = $('#progStat'), dl = $('#dlBtn'), same = S.info.hasProgram && !S.editorDirty, ph = document.documentElement.classList.contains('phone');
+  dl.classList.toggle('same', same); dl.textContent = ph && same ? '✓ In the PLC' : '⬇ Download';
   if (msg) { el.textContent = msg; return; }
   el.innerHTML = !S.info.hasProgram ? '<span class="warn">No program in the PLC</span>' : S.editorDirty ? '<span class="warn">● Edited — not downloaded</span>' : '✓ Matches the PLC';
 }
@@ -630,7 +635,8 @@ async function download(cold) {
   if (r.ok) { toast((cold ? 'Downloaded (cold: memory reset)' : 'Downloaded to PLC') + (S.snap && S.snap.plc !== 'RUN' ? ' — the PLC is in STOP: press RUN to try it' : '')); await refreshProject(); }
   else toast(r.online ? r.msg : 'Compile error — nothing was downloaded', true);
 }
-$('#dlBtn').onclick = () => download(false);
+$('#dlBtn').onclick = () => { document.body.classList.remove('pmore'); download(false); };
+$('#progMore').onclick = () => document.body.classList.toggle('pmore');
 $('#coldBtn').onclick = () => download(true);
 $('#chkBtn').onclick = async () => { const r = await api('POST', '/api/check', canonUnits(S.units)); showErr(r); toast(r.ok ? `No errors (${r.vars} variables)` : 'Errors found', !r.ok); };
 function revert() { S.units = JSON.parse(S.info.loaded); S.editorDirty = false; saveDraft(); showErr({ ok: true }); renderProgram(); EDT.push(); }
