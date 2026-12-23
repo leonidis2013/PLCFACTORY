@@ -58,7 +58,8 @@ const MOBILE = (() => {
   const KEYS = [':=', ';', '(', ')', '.', ',', '=', '<>', '<', '>', '+', '-', '*', '/', '_', '#', ':', '[', ']'];
   const SNIP = { 'IF…': ['IF ', ' THEN\n  \nEND_IF;'], 'ELSE': ['ELSE\n  ', ''], 'CASE…': ['CASE ', ' OF\n  0: ;\nEND_CASE;'], 'AND': [' AND ', ''], 'OR': [' OR ', ''], 'NOT': ['NOT ', ''], 'TRUE': ['TRUE', ''], 'FALSE': ['FALSE', ''], '(* *)': ['(* ', ' *)'] };
   let fld = null;
-  const wants = e => e && !e.readOnly && !e.disabled && (e.id === 'code' || (e.tagName === 'INPUT' && e.list));
+  const isSt = e => e.id === 'code' || e.id === 'declCode';
+  const wants = e => e && !e.readOnly && !e.disabled && (e.id === 'code' || e.id === 'declCode' || (e.tagName === 'INPUT' && e.list));
   function insert(el, a, b = '', back = 0) {
     el.focus();
     const s = el.selectionStart - back; el.setSelectionRange(s, el.selectionEnd);
@@ -68,18 +69,18 @@ const MOBILE = (() => {
     fill();
   }
   function word() {
-    if (fld.id !== 'code') return fld.value.trim();
+    if (!isSt(fld)) return fld.value.trim();
     const m = /[A-Za-z_][\w.]*$/.exec(fld.value.slice(0, fld.selectionStart)); return m ? m[0] : '';
   }
   function matches(w) {
-    const all = [...new Set(fld.id === 'code' ? ldTagNames() : [...fld.list.options].map(o => o.value))], W = w.toUpperCase();
-    if (!W) return fld.id === 'code' ? [] : all.slice(0, 40);
+    const all = [...new Set(isSt(fld) ? ldTagNames() : [...fld.list.options].map(o => o.value))], W = w.toUpperCase();
+    if (!W) return isSt(fld) ? [] : all.slice(0, 40);
     const a = all.filter(n => n.toUpperCase().startsWith(W)), b = all.filter(n => !n.toUpperCase().startsWith(W) && n.toUpperCase().includes(W));
     return a.concat(b).filter(n => n !== w).slice(0, 14);
   }
   function fill() {
     if (!fld) return;
-    const isCode = fld.id === 'code', w = word();
+    const isCode = isSt(fld), w = word();
     bar.innerHTML = '<button class="done" data-x="done">Done</button>' + matches(w).map(n => `<button class="tagk2" data-tag="${esc(n)}">${esc(n)}</button>`).join('') +
       (isCode ? '<button data-x="tab" title="Indent">⇥</button><button data-x="left" title="Cursor left">◀</button><button data-x="right" title="Cursor right">▶</button>' + KEYS.map(k => `<button data-k="${esc(k)}">${esc(k)}</button>`).join('') + Object.keys(SNIP).map(k => `<button data-s="${k}">${k}</button>`).join('') : '');
     bar.scrollLeft = 0;
@@ -95,7 +96,7 @@ const MOBILE = (() => {
     if (d.k) return insert(f, d.k);
     if (d.s) return insert(f, ...SNIP[d.s]);
     if (d.tag) {
-      if (f.id === 'code') return insert(f, d.tag, '', word().length);
+      if (isSt(f)) return insert(f, d.tag, '', word().length);
       f.value = d.tag; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true }));
       if (f.isConnected) f.blur(); else hide();
     }

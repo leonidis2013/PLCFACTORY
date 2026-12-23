@@ -67,8 +67,9 @@ const LEARN = (() => {
 <h2>Programs, languages and execution order</h2>
 <p>The Program tab shows the project the way Codesys or Studio 5000 do:</p>
 <ul><li><b>Data types</b>: your UDTs (<code>TYPE … END_TYPE</code>).</li>
-<li><b>Globals</b>: variables every program can use (<code>VAR_GLOBAL … END_VAR</code>). Ladder programs have no declarations of their own, so their tags live here. Use <code>VAR_GLOBAL RETAIN … END_VAR</code> for values that must survive a restart, such as run hours and batch totals (a cold download resets them).</li>
-<li><b>Programs</b> in <b>ST</b> or <b>LD</b>: they run one after another every scan, in the numbered order. Use ↑ ↓ to change the order. Order matters: a program that runs later sees values written earlier in the same scan.</li></ul>
+<li><b>Globals</b>: variables every program can use (<code>VAR_GLOBAL … END_VAR</code>). They are the controller tags of Studio 5000. Use <code>VAR_GLOBAL RETAIN … END_VAR</code> for values that must survive a restart, such as run hours and batch totals (a cold download resets them).</li>
+<li><b>Programs</b> in <b>ST</b> or <b>LD</b>: they run one after another every scan, in the numbered order. Use ↑ ↓ to change the order. Order matters: a program that runs later sees values written earlier in the same scan.</li>
+<li><b>Program tags</b>: tags declared in a program (<code>VAR … END_VAR</code>; for ladder, open <b>Program tags</b> above the rungs). Two programs can both have a <code>Step</code>. The HMI, alarms and trends then see <code>Program:Main.Step</code> and <code>Program:Pump.Step</code>, as in Studio 5000. Existing screens are updated for you.</li></ul>
 <p>Download sends everything at once. A compile error jumps to the right program, and to the line (ST) or rung (LD).</p>
 
 <h2>Ladder Diagram (LD)</h2>
@@ -84,6 +85,30 @@ const LEARN = (() => {
 <tr><td>MOV ADD SUB MUL DIV</td><td>executed while the rung is true</td><td><code>IF rung THEN … END_IF</code></td></tr>
 <tr><td>BSL / BSR</td><td>shift an array one place on each rising edge of the rung</td><td><code>BSL(Arr, In)</code></td></tr></table>
 <p>While the PLC runs, the rung shows <b>power flow</b> live. Closed contacts and energised coils turn green, and timer and counter boxes show ET and CV. Ladder is compiled to ST internally, so both languages behave identically.</p>
+
+<h2>Add-On Instructions (AOIs)</h2>
+<p>An AOI is a block you write once and use many times: one motor instruction, ten motors. Press <b>＋ AOI</b> on the Program tab. Its logic can be ladder or ST.</p>
+<pre>VAR_INPUT   Start, Stop : BOOL;  Delay : TIME;  END_VAR
+VAR_OUTPUT  Run : BOOL;                          END_VAR
+VAR_IN_OUT  Hours : DINT;                        END_VAR   // works on the caller's own tag
+VAR         T : TON;                             END_VAR   // local: one per instance
+
+T(IN := (Start OR Run) AND NOT Stop, PT := Delay);
+Run := T.DN;</pre>
+<ul><li>Add a tag of that type (<code>M1 : Motor_AOI;</code>). Each tag is its own instance with its own memory.</li>
+<li>Call it the Rockwell way, <code>Motor_AOI(M1, I_Start, I_Stop, T#2s, Q_Motor, M1_Hours);</code>, by name, <code>M1(Start := I_Start, Run =&gt; Q_Motor, Hours := M1_Hours);</code>, or pick it as an output instruction in ladder.</li>
+<li>As in Studio 5000, the logic only sees its own parameters and local tags. If the rung is false, <code>EnableIn</code> is false, the logic is skipped and the outputs hold.</li>
+<li>Open the AOI and choose an instance under <b>Watch</b> to see live power flow for that one.</li></ul>
+
+<h2>When numbers go wrong: minor and major faults</h2>
+<p>This works like a Logix controller:</p>
+<table><tr><th>What happens</th><th>Result</th><th>Fault</th></tr>
+<tr><td>A value too big for its tag, such as 32,767 + 1 in an INT</td><td>wraps to −32,768, sets <code>S:V</code></td><td>minor, type 4 code 4. The PLC keeps running</td></tr>
+<tr><td>Divide by zero</td><td>integers keep Source A, REALs show <code>1.$</code></td><td>minor, type 4 code 4. The PLC keeps running</td></tr>
+<tr><td>Array index out of range</td><td>the scan stops</td><td><b>major</b>, type 4 code 20. The PLC stops</td></tr>
+<tr><td>Scan longer than the watchdog (200 ms)</td><td>the scan stops</td><td><b>major</b>, type 6 code 1. The PLC stops</td></tr></table>
+<p>A minor fault shows in the status bar. Tap it to see the line. <code>S:V</code> and <code>S:MINOR</code> can be read in your logic, and <code>S:FS</code> is the first-scan bit. Storing a REAL in an INT rounds, with .5 going to the even number.</p>
+<table><tr><th>Type</th><th>Range</th></tr><tr><td>SINT</td><td>−128 to 127</td></tr><tr><td>INT</td><td>−32,768 to 32,767</td></tr><tr><td>DINT</td><td>−2,147,483,648 to 2,147,483,647</td></tr></table>
 
 <h2>User-defined types (UDTs) and arrays</h2>
 <pre>TYPE
@@ -151,11 +176,18 @@ ELSE
   Step := 0;
 END_CASE;
 
+VAR CONSTANT FILLING : INT := 10; END_VAR   // named steps:
+CASE Step OF  FILLING: Q_Valve := TRUE;  END_CASE;
+
+Msg := CONCAT('Batch ', DTOS(Count));       // text
+Mask := 16#00FF AND Raw;                    // hex, 2#1010 binary
+
 FOR i := 1 TO 10 BY 1 DO Sum := Sum + i; END_FOR;
 Out := LIMIT(0.0, In * 2.0, 100.0);
 Pct := INT_TO_REAL(Raw) / 27648.0 * 100.0;</pre>
-<p>Operators: <code>:=</code> assign · <code>= &lt;&gt; &lt; &gt; &lt;= &gt;=</code> · <code>AND OR XOR NOT</code> · <code>+ - * / MOD</code>. Time literals: <code>T#500ms</code>, <code>T#2s</code>, <code>T#1m30s</code>. Comments: <code>(* … *)</code> and <code>// …</code>.</p>
-<p>Function blocks: ${meta ? Object.keys(meta.fbTypes).map(k => `<code>${k}</code>`).join(' ') : ''}. Functions: <code>ABS SQRT MIN MAX LIMIT SEL TRUNC SIN COS EXP LN</code> and conversions like <code>REAL_TO_INT</code>. System tags: <code>FirstScan</code>, <code>ScanCount</code>.</p>
+<p>Operators: <code>:=</code> assign · <code>= &lt;&gt; &lt; &gt; &lt;= &gt;=</code> · <code>AND OR XOR NOT</code> · <code>+ - * / MOD **</code>. Time literals: <code>T#500ms</code>, <code>T#2s</code>, <code>T#1m30s</code>. Comments: <code>(* … *)</code> and <code>// …</code>.</p>
+<p>Function blocks: ${meta ? Object.keys(meta.fbTypes).map(k => `<code>${k}</code>`).join(' ') : ''}. Functions: <code>ABS SQRT MIN MAX LIMIT SEL TRUNC ROUND SIN COS TAN ASIN ACOS ATAN EXP LN LOG</code>, text: <code>CONCAT DTOS RTOS STOD STOR MID FIND UPPER LOWER LEN</code>, and conversions like <code>REAL_TO_INT</code>. System tags: <code>FirstScan</code>, <code>ScanCount</code>. Timers and counters answer to both names: <code>.Q .ET .PT .CV .PV</code> and Rockwell's <code>.DN .ACC .PRE .TT .EN</code>.</p>
+<p>Enumerations also work: <code>TYPE Phase : (Idle, Filling, Draining); END_TYPE</code>. They are IEC, not Studio 5000, so use constants if you want code that carries over to a Logix controller.</p>
 <p><b>Warm vs cold download:</b> <i>Download</i> keeps variable and timer values (online change). <i>Cold</i> resets everything to the initial values in your VAR block. Use cold after changing an initial value such as a PID's KP.</p>
 
 <h2>PID tuning</h2>
@@ -182,13 +214,18 @@ Pct := INT_TO_REAL(Raw) / 27648.0 * 100.0;</pre>
 
 ${EX[scen] || ''}
 
+<h2>Trends and alarms</h2>
+<ul><li><b>Trend</b>: 2 minutes at 10 samples a second, or up to 8 hours at one a second. Drag the chart to scroll back. <b>Cursors</b> gives two lines to measure time and value between, which is what you need for a step test. <b>CSV</b> saves what is on screen.</li>
+<li><b>Alarm delay</b>: the condition must last this long, so a splash doesn't raise a level alarm. <b>Deadband</b>: the value must come back this far before the alarm clears, so it can't chatter around the limit.</li>
+<li><b>Shelve</b> hides a known alarm for a while. It is still recorded and comes back by itself.</li></ul>
+
 <h2>SCADA: connect real software</h2>
 <p>The container runs a <b>Modbus TCP server</b>. The address map is in the I/O tab. Point any Modbus client at the server's IP on port 502 (as published by the compose file), for example Ignition, FUXA, Node-RED, Codesys as a Modbus master, or a phone Modbus app. Then build a "real" SCADA screen against your simulated PLC. Coils are writable, so your SCADA can press <code>HMI_Start</code>.</p>
 
 <h2>How this maps to real PLCs</h2>
 <ul><li><b>Codesys</b> (and Beckhoff TwinCAT, Schneider, WAGO…) uses the same IEC 61131-3 ST syntax. Most of what you write here pastes straight in.</li>
 <li><b>Siemens TIA Portal SCL</b> is very close. Variables are written <code>"Tag"</code> or <code>#Local</code>, timers are <code>IEC_TIMER</code> instances, and analog cards give 0–27648 (try the <i>raw</i> format).</li>
-<li><b>Rockwell Studio 5000</b> Structured Text is similar. Timers are <code>TONR</code>/<code>TON</code> with <code>.PRE</code>/<code>.ACC</code>/<code>.DN</code>, and PID is <code>PIDE</code>.</li>
+<li><b>Rockwell Studio 5000</b> Structured Text is similar. AOIs, program tags, minor faults and <code>.PRE</code>/<code>.ACC</code>/<code>.DN</code> work the same way here. In Studio 5000 ST, timers are called with <code>TONR</code>, an AOI's parameters are entered in a table instead of <code>VAR_INPUT</code>, and PID is <code>PIDE</code>.</li>
 <li><b>Arduino Opta / Arduino PLC IDE</b> uses IEC 61131-3 including ST and ladder, so these exercises carry over directly.</li></ul>
 <p>Ladder logic is the same logic drawn differently: <code>Motor := (Start OR Motor) AND NOT Stop;</code> is one rung with a seal-in contact.</p>`;
   }

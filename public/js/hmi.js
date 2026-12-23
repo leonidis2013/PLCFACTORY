@@ -108,15 +108,15 @@ const HMI = (() => {
       case 'value': {
         el.innerHTML = `<div class="lbl">${esc(w.label || w.tag)}</div><div class="num"></div>`;
         const n = el.lastChild;
-        upd = () => { const v = T(w); n.innerHTML = `${fmt(v, w.dec)}<small>${esc(w.unit || '')}</small>`; el.classList.toggle('bad', v === undefined); };
+        upd = () => { const v = T(w); n.innerHTML = `${esc(fmt(v, w.dec))}<small>${esc(w.unit || '')}</small>`; el.classList.toggle('bad', v === undefined); };
         break;
       }
       case 'setpoint': {
         el.innerHTML = `<div class="lbl">${esc(w.label || w.tag)}${w.unit ? ' (' + esc(w.unit) + ')' : ''}</div><input type="number" step="any">`;
         const inp = el.lastChild;
-        inp.addEventListener('change', () => { if (inp.value !== '') write(w.tag, parseFloat(inp.value)); inp.blur(); });
+        inp.addEventListener('change', () => { if (inp.type === 'text') write(w.tag, inp.value); else if (inp.value !== '') write(w.tag, parseFloat(inp.value)); inp.blur(); });
         inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
-        upd = () => { const v = T(w); if (document.activeElement !== inp) inp.value = v === undefined ? '' : fmt(v, w.dec === undefined ? 2 : w.dec); el.classList.toggle('bad', v === undefined); };
+        upd = () => { const v = T(w), ty = typeof v === 'string' ? 'text' : 'number'; if (inp.type !== ty) inp.type = ty; if (document.activeElement !== inp) inp.value = v === undefined ? '' : fmt(v, w.dec === undefined ? 2 : w.dec); el.classList.toggle('bad', v === undefined); };
         break;
       }
       case 'bar': {

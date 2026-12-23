@@ -38,7 +38,7 @@ const ORG = (() => {
     const el = document.getElementById('organizer');
     if (!el || !S.info || !S.units) return;
     const pr = S.info.project || {}, kind = S.info.kind, sens = pr.sensors || [];
-    const k = [S.info.ws, S.info.wsName, kind, S.cur, document.body.dataset.tab, JSON.stringify(S.units.pous.map(p => [p.id, p.name, p.lang])), sens.length, (pr.hmi || []).length, (pr.alarms || []).length, JSON.stringify(open), JSON.stringify(S.snap && S.snap.net && S.snap.net.online), JSON.stringify((S.info.project || {}).network || null)].join('|');
+    const k = [S.info.ws, S.info.wsName, kind, S.cur, document.body.dataset.tab, JSON.stringify(S.units.pous.concat(S.units.aois || []).map(p => [p.id, p.name, p.lang])), sens.length, (pr.hmi || []).length, (pr.alarms || []).length, JSON.stringify(open), JSON.stringify(S.snap && S.snap.net && S.snap.net.online), JSON.stringify((S.info.project || {}).network || null)].join('|');
     if (k === key) return; key = k;
     const tab = document.body.dataset.tab, cur = id => (tab === 'program' && S.cur === id ? ' cur' : '');
     const t = (name, label) => (tab === name ? ' cur' : '');
@@ -54,6 +54,7 @@ const ORG = (() => {
         node('glob', 'tag', 'Global declarations', `data-go="unit:globals" class="nd${cur('globals')}"`),
       ].join(''))}
       ${node('tasks', 'fold', 'Tasks', '', node('mt', 'task', `MainTask <small>${S.snap ? S.snap.scanMs : ''} ms periodic</small>`, '', node('mp', 'prog', 'MainProgram', '', routines)))}
+      ${node('aois', 'fold', 'Add-On Instructions', '', (S.units.aois || []).map(a => node('a-' + a.id, a.lang === 'LD' ? 'ld' : 'st', `${esc(a.name)}<small>${a.lang}</small>`, `data-go="unit:${a.id}" class="nd${cur(a.id)}"`)).join(''))}
       ${node('types', 'fold', 'Data Types', '', node('udt', 'type', 'User-Defined', `data-go="unit:types" class="nd${cur('types')}"`))}
       ${S.info.net ? node('ioc', 'fold', 'I/O Configuration', '', netTree()) : node('ioc', 'fold', 'I/O Configuration', '', [
         node('io1', 'io', `Slot 1 · Digital in <small>${di}</small>`, `data-go="tab:io" class="nd${t('io')}"`),
@@ -91,6 +92,7 @@ const ORG = (() => {
     set('lmForce', forces ? 'a blink' : 'o');
     setText(document.getElementById('sbMode'), faulted ? 'Faulted' : run ? 'Rem Run' : 'Rem Prog');
     setText(document.getElementById('sbForce'), forces ? `Forces active (${forces})` : 'No forces');
+    { const m = document.getElementById('sbMinor'); if (m.hidden !== !s.minor) m.hidden = !s.minor; if (s.minor) setText(m.lastElementChild, `Minor fault (${s.minor.count > 999 ? '999+' : s.minor.count})`); }
     setText(document.getElementById('sbScan'), run ? `Scan ${s.scanTime.toFixed(2)} / ${s.scanMs} ms` : `Cycle ${s.scanMs} ms`);
     if (S.info) setText(document.getElementById('sbWs'), S.info.wsName || '');
     if (S.meta) setText(document.getElementById('sbVer'), 'v' + S.meta.version);

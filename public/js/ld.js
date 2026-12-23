@@ -4,13 +4,13 @@
 const LDE = (() => {
   const IN = [['NO', 'XIC  Examine if closed (NO)  —] [—'], ['NC', 'XIO  Examine if open (NC)  —]/[—'], ['P', 'OSR  Rising edge  —]P[—'], ['N', 'OSF  Falling edge  —]N[—'], ['ONS', 'One-shot  —[ONS]—  (storage bit)'], ['CMP', 'Compare  A ? B']];
   const OUT = [['COIL', 'OTE  Output energize  —( )—'], ['NCOIL', 'OTE/  Negated output  —(/)—'], ['SET', 'OTL  Output latch  —(L)—'], ['RST', 'OTU  Output unlatch  —(U)—'],
-    ['TON', 'TON on-delay timer'], ['TOF', 'TOF off-delay timer'], ['TP', 'TP pulse timer'], ['CTU', 'CTU up counter'], ['CTD', 'CTD down counter'], ['RES', 'RES reset timer/counter'],
+    ['TON', 'TON on-delay timer'], ['TOF', 'TOF off-delay timer'], ['RTO', 'RTO retentive timer'], ['TP', 'TP pulse timer'], ['CTU', 'CTU up counter'], ['CTD', 'CTD down counter'], ['RES', 'RES reset timer/counter'],
     ['MOV', 'MOV move'], ['ADD', 'ADD'], ['SUB', 'SUB'], ['MUL', 'MUL'], ['DIV', 'DIV'], ['BSL', 'BSL shift register left'], ['BSR', 'BSR shift register right'], ['ST', 'ST statement']];
   const OPS = ['=', '<>', '>', '>=', '<', '<='];
   const FIELDS = {
     NO: [['a', 'Tag']], NC: [['a', 'Tag']], P: [['a', 'Tag']], N: [['a', 'Tag']], ONS: [['a', 'Storage bit (a BOOL used only here)']], CMP: [['a', 'A'], ['op', 'Compare'], ['b', 'B']],
     COIL: [['a', 'Tag']], NCOIL: [['a', 'Tag']], SET: [['a', 'Tag']], RST: [['a', 'Tag']],
-    TON: [['a', 'Timer (TON variable)'], ['b', 'Preset PT']], TOF: [['a', 'Timer (TOF variable)'], ['b', 'Preset PT']], TP: [['a', 'Timer (TP variable)'], ['b', 'Preset PT']],
+    TON: [['a', 'Timer (TON variable)'], ['b', 'Preset PT']], TOF: [['a', 'Timer (TOF variable)'], ['b', 'Preset PT']], TP: [['a', 'Timer (TP variable)'], ['b', 'Preset PT']], RTO: [['a', 'Timer (RTO variable)'], ['b', 'Preset PT']],
     CTU: [['a', 'Counter (CTU variable)'], ['b', 'Preset PV']], CTD: [['a', 'Counter (CTD variable)'], ['b', 'Preset PV']], RES: [['a', 'Timer/counter to reset']],
     MOV: [['a', 'Source'], ['b', 'Destination']], ADD: [['a', 'A'], ['b', 'B'], ['c', 'Dest = A + B']], SUB: [['a', 'A'], ['b', 'B'], ['c', 'Dest = A − B']],
     MUL: [['a', 'A'], ['b', 'B'], ['c', 'Dest = A × B']], DIV: [['a', 'A'], ['b', 'B'], ['c', 'Dest = A ÷ B']],
@@ -20,6 +20,12 @@ const LDE = (() => {
   const isBox = t => !['NO', 'NC', 'P', 'N', 'ONS', 'COIL', 'NCOIL', 'SET', 'RST'].includes(t);
   let host, pou, opts, sel = null, shown = null, errRung = 0;
 
+  const lval = n => (opts && opts.val ? opts.val(n) : App.val(n));
+  const isTmr = t => ['TON', 'TOF', 'TP', 'RTO'].includes(t);
+  /** operands of an instruction: [key, label]; an AOI's come from its parameters (key 'args.Name') */
+  const fieldsOf = el => el.t === 'AOI' ? [['a', 'Instance']].concat(opts.params(el.b).map(p => ['args.' + p.name, `${p.name} : ${p.type}${p.dir === 'out' ? ' → out' : p.dir === 'io' ? ' ⇄ InOut' : ''}`])) : FIELDS[el.t] || [];
+  const gv = (el, k) => (k.startsWith('args.') ? (el.args || {})[k.slice(5)] : el[k]);
+  const sv = (el, k, v) => { if (k.startsWith('args.')) { (el.args = el.args || {})[k.slice(5)] = v; if (!v) delete el.args[k.slice(5)]; } else el[k] = v; };
   const truthy = v => v === true || (typeof v === 'number' && v !== 0);
   function value(expr) {
     if (expr === undefined || expr === null || expr === '') return undefined;
@@ -28,7 +34,7 @@ const LDE = (() => {
     if (/^TRUE$/i.test(s)) return true; if (/^FALSE$/i.test(s)) return false;
     const m = /^T#(\d+(?:\.\d+)?)(ms|s|m)$/i.exec(s);
     if (m) return parseFloat(m[1]) * ({ ms: 1, s: 1000, m: 60000 }[m[2].toLowerCase()]);
-    return App.val(s);
+    return lval(s);
   }
   function contactState(el) {
     const v = value(el.a);
@@ -62,26 +68,27 @@ const LDE = (() => {
     }
     return '';
   }
-  const fmtv = v => v === undefined ? '—' : typeof v === 'boolean' ? (v ? '1' : '0') : (+v).toFixed(Number.isInteger(+v) ? 0 : 2);
-  const opVal = x => { const t = String(x || '').trim(); if (!t) return undefined; if (/^-?\d+(\.\d+)?$/.test(t)) return +t; return App.val(t); };
+  const shown1 = v => v === undefined ? '' : typeof v === 'boolean' ? (v ? '1' : '0') : typeof v === 'string' ? v : (+v).toFixed(Number.isInteger(+v) ? 0 : 2);
+  const fmtv = v => v === undefined ? '—' : typeof v === 'string' ? v : typeof v === 'boolean' ? (v ? '1' : '0') : (+v).toFixed(Number.isInteger(+v) ? 0 : 2);
+  const opVal = x => { const t = String(x || '').trim(); if (!t) return undefined; if (/^-?\d+(\.\d+)?$/.test(t)) return +t; return lval(t); };
   function liveText(el) {
     if (!el.a) return '—';
-    if (['TON', 'TOF', 'TP'].includes(el.t)) { const et = App.val(el.a + '.ET'), q = App.val(el.a + '.Q'); return et === undefined ? 'not in PLC yet' : `Accum ${(et / 1000).toFixed(1)} s · DN ${q ? 1 : 0}`; }
-    if (['CTU', 'CTD'].includes(el.t)) { const cv = App.val(el.a + '.CV'), pv = App.val(el.a + '.PV'), q = App.val(el.a + '.Q'); return cv === undefined ? 'not in PLC yet' : `Accum ${cv} / ${pv !== undefined ? pv : el.b} · DN ${q ? 1 : 0}`; }
+    if (isTmr(el.t)) { const et = lval(el.a + '.ET'), q = lval(el.a + '.Q'); return et === undefined ? 'not in PLC yet' : `Accum ${(et / 1000).toFixed(1)} s · DN ${q ? 1 : 0}`; }
+    if (['CTU', 'CTD'].includes(el.t)) { const cv = lval(el.a + '.CV'), pv = lval(el.a + '.PV'), q = lval(el.a + '.Q'); return cv === undefined ? 'not in PLC yet' : `Accum ${cv} / ${pv !== undefined ? pv : el.b} · DN ${q ? 1 : 0}`; }
     if (el.t === 'CMP') return `${fmtv(opVal(el.a))} ${el.op || '='} ${fmtv(opVal(el.b))}`;
     return '';
   }
   const LOGIX = { NO: 'XIC — Examine If Closed', NC: 'XIO — Examine If Open', P: 'OSR — rising edge', N: 'OSF — falling edge', ONS: 'ONS — One Shot', COIL: 'OTE — Output Energize', NCOIL: 'OTE (negated)', SET: 'OTL — Output Latch', RST: 'OTU — Output Unlatch' };
-  const BOXN = { TON: 'Timer On Delay', TOF: 'Timer Off Delay', TP: 'Pulse Timer', CTU: 'Count Up', CTD: 'Count Down', RES: 'Reset', MOV: 'Move', ADD: 'Add', SUB: 'Subtract', MUL: 'Multiply', DIV: 'Divide', BSL: 'Bit Shift Left', BSR: 'Bit Shift Right', CMP: 'Compare', ST: 'Structured Text' };
+  const BOXN = { TON: 'Timer On Delay', TOF: 'Timer Off Delay', RTO: 'Retentive Timer On', TP: 'Pulse Timer', CTU: 'Count Up', CTD: 'Count Down', RES: 'Reset', MOV: 'Move', ADD: 'Add', SUB: 'Subtract', MUL: 'Multiply', DIV: 'Divide', BSL: 'Bit Shift Left', BSR: 'Bit Shift Right', CMP: 'Compare', ST: 'Structured Text' };
   function boxHtml(el) {
-    const f = FIELDS[el.t] || [];
+    const f = fieldsOf(el);
     let rows = '';
     if (el.t === 'CMP') rows = `<div class="bx-l">${esc2(el.a || '?')}</div><div class="bx-op">${esc2(el.op || '=')}</div><div class="bx-l">${esc2(el.b || '?')}</div>`;
-    else rows = f.map(([k, lab]) => `<div class="bx-r"><span>${esc2(lab.split(' ')[0])}</span><b>${esc2(el[k] || '?')}</b></div>`).join('');
+    else rows = f.map(([k, lab]) => `<div class="bx-r"><span>${esc2(lab.split(' ')[0])}</span><b>${esc2(gv(el, k) || (el.t === 'AOI' && k !== 'a' ? '–' : '?'))}</b></div>`).join('');
     // live row is always present so it starts updating as soon as the instance exists in the PLC
-    const live = ['TON', 'TOF', 'TP', 'CTU', 'CTD', 'CMP'].includes(el.t) ? `<div class="bx-live">${liveText(el)}</div>` : '';
-    const bits = ['TON', 'TOF', 'TP', 'CTU', 'CTD'].includes(el.t) ? '<div class="bx-bits"><span class="en">EN</span><span class="dn">DN</span></div>' : '';
-    return `<div class="bx"><div class="bx-t"><b>${el.t}</b><small>${BOXN[el.t] || ''}</small></div>${rows}${live}${bits}</div>`;
+    const live = isTmr(el.t) || ['CTU', 'CTD', 'CMP'].includes(el.t) ? `<div class="bx-live">${liveText(el)}</div>` : '';
+    const bits = isTmr(el.t) || ['CTU', 'CTD'].includes(el.t) ? '<div class="bx-bits"><span class="en">EN</span><span class="dn">DN</span></div>' : '';
+    return `<div class="bx"><div class="bx-t"><b>${el.t === 'AOI' ? esc2(el.b) : el.t}</b><small>${el.t === 'AOI' ? 'Add-On' : BOXN[el.t] || ''}</small></div>${rows}${live}${bits}</div>`;
   }
   function elHtml(el, r, row, i, kind) {
     const id = `${r}:${row}:${i}`;
@@ -124,6 +131,7 @@ const LDE = (() => {
     bind();
     update();
   }
+  function getElSafe() { try { const g = sel && getEl(sel); return !!(g && g.list && g.list[g.i]); } catch (e) { return false; } }
   function getEl(id) {
     const [r, row, i] = id.split(':');
     const rg = pou.rungs[+r];
@@ -134,32 +142,34 @@ const LDE = (() => {
   function propsHtml(r) {
     const g = getEl(sel); if (!g) return '';
     const el = g.list[g.i]; if (!el) return '';
-    const types = g.kind === 'in' ? IN : OUT;
-    const fields = (FIELDS[el.t] || []).map(([k, lab]) => k === 'op'
+    const types = g.kind === 'in' ? IN : OUT.concat((opts.aois ? opts.aois() : []).map(n => ['AOI:' + n, `${n} (Add-On Instruction)`])), tv = el.t === 'AOI' ? 'AOI:' + el.b : el.t;
+    if (!types.some(x => x[0] === tv)) types.push([tv, `${el.b || el.t} (missing)`]);
+    const fields = fieldsOf(el).map(([k, lab]) => k === 'op'
       ? `<label>${lab}<select data-f="op">${OPS.map(o => `<option ${el.op === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`
-      : `<label>${lab}<input data-f="${k}" list="ldTags" value="${esc2(el[k])}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join('');
-    return `<div class="ldprops"><label>Instruction<select data-f="t">${types.map(([v, l]) => `<option value="${v}" ${el.t === v ? 'selected' : ''}>${esc2(l)}</option>`).join('')}</select></label>
-      ${fields}${newTagHtml(el)}<div class="row"><button data-p="left" title="Move left/up">◀</button><button data-p="right" title="Move right/down">▶</button><button data-p="del" class="danger">Delete</button><button data-p="close">Done</button></div></div>`;
+      : `<label>${lab}<input data-f="${k}" list="ldTags" value="${esc2(gv(el, k))}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join('');
+    return `<div class="ldprops"><label>Instruction<select data-f="t">${types.map(([v, l]) => `<option value="${v}" ${tv === v ? 'selected' : ''}>${esc2(l)}</option>`).join('')}</select></label>
+      ${fields}${newTagHtml(el)}<div class="row"><button data-p="left" title="Move left/up">◀</button><button data-p="right" title="Move right/down">▶</button><button data-p="del" class="danger">Delete</button>${String(el.a || '').trim() && opts.find ? '<button data-p="xref" title="Every place this tag is used">Where used</button>' : ''}<button data-p="close">Done</button></div></div>`;
   }
   /* Undeclared operands get a "create tag" form right in the instruction editor */
-  const TYPES = ['BOOL', 'INT', 'DINT', 'REAL', 'TIME', 'TON', 'TOF', 'TP', 'CTU', 'CTD', 'R_TRIG', 'F_TRIG'];
+  const TYPES = ['BOOL', 'INT', 'DINT', 'REAL', 'STRING', 'TIME', 'TON', 'TOF', 'RTO', 'TP', 'CTU', 'CTD', 'R_TRIG', 'F_TRIG'];
   function guessType(el, k) {
-    if (['TON', 'TOF', 'TP', 'CTU', 'CTD'].includes(el.t) && k === 'a') return el.t;
+    if (el.t === 'AOI') return k === 'a' ? el.b : (opts.params(el.b).find(p => 'args.' + p.name === k) || {}).type || 'BOOL';
+    if ((isTmr(el.t) || ['CTU', 'CTD'].includes(el.t)) && k === 'a') return el.t;
     if (['NO', 'NC', 'P', 'N', 'ONS', 'COIL', 'NCOIL', 'SET', 'RST'].includes(el.t)) return 'BOOL';
     if (el.t === 'CMP' || el.t === 'MOV' || ['ADD', 'SUB', 'MUL', 'DIV'].includes(el.t)) return /\./.test(String(el.a) + String(el.b)) ? 'REAL' : 'INT';
     return 'BOOL';
   }
   function missing(el) {
     if (!opts.isDeclared || el.t === 'ST') return [];
-    return (FIELDS[el.t] || []).filter(([k]) => k !== 'op' && (el.t !== 'RES' || k === 'a') && !((['TON', 'TOF', 'TP', 'CTU', 'CTD'].includes(el.t)) && k === 'b'))
-      .map(([k]) => [k, String(el[k] || '').trim()])
+    return fieldsOf(el).filter(([k]) => k !== 'op' && (el.t !== 'RES' || k === 'a') && !((isTmr(el.t) || ['CTU', 'CTD'].includes(el.t)) && k === 'b'))
+      .map(([k]) => [k, String(gv(el, k) || '').trim()])
       .filter(([, v]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(v) && !/^(TRUE|FALSE)$/i.test(v) && !opts.isDeclared(v));
   }
   function newTagHtml(el) {
     const m = missing(el); if (!opts.editable || !m.length) return '';
     return m.map(([k, v]) => `<div class="newtag"><span>⚠ <b>${esc2(v)}</b> isn't declared yet.</span>
-      <select data-nt-type="${k}">${TYPES.map(t => `<option ${t === guessType(el, k) ? 'selected' : ''}>${t}</option>`).join('')}</select>
-      <button class="primary" data-nt="${k}">Create tag</button><span class="muted small">adds it to Globals</span></div>`).join('');
+      <select data-nt-type="${k}">${[...new Set(TYPES.concat(guessType(el, k)))].map(t => `<option ${t === guessType(el, k) ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <button class="primary" data-nt="${k}">Create tag</button><span class="muted small">adds it to ${esc2(opts.where || 'Globals')}</span></div>`).join('');
   }
   function changed() { opts.onChange(); render(); }
   function bind() {
@@ -189,11 +199,11 @@ const LDE = (() => {
       pp.querySelectorAll('[data-f]').forEach(i => {
         const f = i.dataset.f;
         const apply = () => {
-          el[f] = i.value;
-          if (f === 't') { if (el.t === 'CMP' && !el.op) el.op = '='; if (['TON', 'TOF', 'TP'].includes(el.t) && !el.b) el.b = 'T#1s'; if (['CTU', 'CTD'].includes(el.t) && !el.b) el.b = '10'; changed(); }
+          if (f === 't') { if (i.value.startsWith('AOI:')) { el.t = 'AOI'; el.b = i.value.slice(4); el.a = ''; el.args = {}; delete el.c; } else { if (el.t === 'AOI') { delete el.args; el.a = ''; el.b = ''; } el.t = i.value; } } else sv(el, f, i.value);
+          if (f === 't') { if (el.t === 'CMP' && !el.op) el.op = '='; if (isTmr(el.t) && !el.b) el.b = 'T#1s'; if (['CTU', 'CTD'].includes(el.t) && !el.b) el.b = '10'; changed(); }
           else opts.onChange();
         };
-        i.onchange = apply; if (i.tagName === 'INPUT') i.oninput = () => { el[f] = i.value; opts.onChange(); const op = host.querySelector(`.el[data-id="${sel}"] .op`); if (op) op.textContent = i.value || '???'; const e = host.querySelector(`.el[data-id="${sel}"]`); if (e && f === 'a') e.classList.toggle('todo', !i.value.trim()); };
+        i.onchange = apply; if (i.tagName === 'INPUT') i.oninput = () => { sv(el, f, i.value); opts.onChange(); const op = f === 'a' && host.querySelector(`.el[data-id="${sel}"] .op`); if (op) op.textContent = i.value || '???'; const e = host.querySelector(`.el[data-id="${sel}"]`); if (e && f === 'a') e.classList.toggle('todo', !i.value.trim()); };
         if (i.tagName === 'INPUT') i.onkeydown = e => { if (e.key === 'Enter') { sel = null; changed(); } };
       });
       // refresh only the "create tag" strip — a full re-render here would swallow the click that caused the blur
@@ -204,13 +214,14 @@ const LDE = (() => {
         pp.querySelectorAll('[data-nt]').forEach(b => b.onclick = ev => {
           ev.stopPropagation();
           const k = b.dataset.nt, ty = pp.querySelector(`[data-nt-type="${k}"]`).value;
-          opts.declare(String(el[k]).trim(), ty); refreshNew();
+          opts.declare(String(gv(el, k)).trim(), ty); refreshNew();
         });
       };
       refreshNew();
       pp.querySelectorAll('input[data-f]').forEach(i => i.addEventListener('input', debounce2(refreshNew, 500)));
       pp.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
         const p = b.dataset.p;
+        if (p === 'xref') return opts.find(String(el.a).trim());
         if (p === 'close') sel = null;
         else if (p === 'del') {
           g.list.splice(g.i, 1);
@@ -241,7 +252,7 @@ const LDE = (() => {
           e.classList.toggle('on', st === true);
           e.classList.toggle('pw', pw && st === true);
           const lv = e.querySelector('.lv');
-          if (lv) { const v = value(el.a); lv.textContent = v === undefined ? '' : typeof v === 'boolean' ? (v ? '1' : '0') : (+v).toFixed(Number.isInteger(+v) ? 0 : 2); }
+          if (lv) { const v = value(el.a); lv.textContent = shown1(v); }
           const bl = e.querySelector('.bx-live'); if (bl) { const t = liveText(el); if (bl.textContent !== t) bl.textContent = t; }
           if (el.t === 'P' || el.t === 'N' || el.t === 'ONS') pw = false; else pw = pw && st === true;
         });
@@ -258,7 +269,7 @@ const LDE = (() => {
           const el = post[i]; if (!el) return;
           const st = contactState(el);
           e.classList.toggle('on', st === true); e.classList.toggle('pw', pw && st === true);
-          const lv = e.querySelector('.lv'); if (lv) { const v = value(el.a); lv.textContent = v === undefined ? '' : typeof v === 'boolean' ? (v ? '1' : '0') : (+v).toFixed(Number.isInteger(+v) ? 0 : 2); }
+          const lv = e.querySelector('.lv'); if (lv) { const v = value(el.a); lv.textContent = shown1(v); }
           const bl = e.querySelector('.bx-live'); if (bl) { const t = liveText(el); if (bl.textContent !== t) bl.textContent = t; }
           pw = pw && st === true && el.t !== 'P' && el.t !== 'N' && el.t !== 'ONS';
         });
@@ -272,19 +283,21 @@ const LDE = (() => {
         if (['COIL', 'SET', 'RST', 'NCOIL'].includes(el.t)) { const v = value(el.a); if (v !== undefined) st = el.t === 'RST' ? !truthy(v) : el.t === 'NCOIL' ? !truthy(v) : truthy(v); }
         e.classList.toggle('on', !!st);
         e.classList.toggle('pw', rungPw);
-        const lv = e.querySelector('.lv'); if (lv) { const v = value(el.a); lv.textContent = v === undefined ? '' : typeof v === 'boolean' ? (v ? '1' : '0') : (+v).toFixed(2); }
+        const lv = e.querySelector('.lv'); if (lv) { const v = value(el.a); lv.textContent = shown1(v); }
         if (isBox(el.t)) { const bl = e.querySelector('.bx-live'); if (bl) { const t = liveText(el); if (bl.textContent !== t) bl.textContent = t; } }
       });
       rEl.classList.toggle('pw', rungPw);
     });
   }
-  function mount(h, p, o) { host = h; pou = p; opts = o; sel = null; errRung = 0; render(); }
+  function mount(h, p, o) { const same = pou && p && pou.id === p.id; host = h; pou = p; opts = o; if (!same || !getElSafe()) sel = null; errRung = 0; render(); }
   function showError(rung, quiet) {
     errRung = rung || 0;
     if (quiet) { if (host) host.querySelectorAll('.rung').forEach(r => r.classList.toggle('err', +r.dataset.r + 1 === errRung)); return; }   // no re-render: keep focus while typing
     render(); const e = host && host.querySelector('.rung.err'); if (e) e.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   function rerender() { render(); }
+  function select(id) { sel = id; shown = null; render(); const e = host && host.querySelector('.el.sel'); if (e) e.scrollIntoView({ block: 'center', inline: 'center' }); }
+  function selectedTag() { const g = sel && getEl(sel), el = g && g.list[g.i]; return el ? String(el.a || '') : ''; }
   document.addEventListener('click', e => { if (sel && host && !e.target.closest('.ldprops') && !e.target.closest('.el') && host.contains(e.target)) { sel = null; render(); } });
-  return { mount, update, showError, rerender };
+  return { mount, update, showError, rerender, select, selectedTag };
 })();

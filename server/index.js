@@ -14,6 +14,7 @@ const modbus = require('./modbus');
 const { Auth, ROLES } = require('./auth');
 const { Access } = require('./access');
 const { Workspaces, kindOf } = require('./workspaces');
+const { AlarmLog } = require('./alarmlog');
 const store = require('./store');
 const pkg = require('../package.json');
 
@@ -48,6 +49,9 @@ const access = new Access(settings.access, s => { settings.access = s; writeSett
 const auth = new Auth(DATA, log, access);
 const rt = new Runtime(plants);
 rt.scanMs = settings.scanMs;
+rt.keepLong = true;
+const almLog = new AlarmLog(path.join(DATA, 'alarm-history.jsonl'), log);
+rt.onAlarm = e => almLog.add(Object.assign({ ws: rt.project.ws }, e));
 {
   const first = settings.ws || settings.scen || 'tank';
   try { const r0 = rt.load(wsm.load(wsm.valid(first) ? first : 'tank')); if (r0.ok) rt.setMode('RUN'); } catch (e) { log('Could not load workspace ' + first + ': ' + e.message); rt.load(wsm.fresh('tank')); }
@@ -160,7 +164,7 @@ const PC_MSG = 'The engineering/SCADA PC has no network path to the controller â
 const pcOffline = () => !!(rt.net && rt.net.active && rt.net.scada === false);
 const realistic = me => kindOf(rt.project.ws) === 'lesson' && me && wsm.diff(me.username) === 'realistic';
 const PERM = {
-  'POST /api/write': 'operator', 'POST /api/panel': 'operator', 'POST /api/ack': 'operator', 'POST /api/plant': 'operator',
+  'POST /api/write': 'operator', 'POST /api/panel': 'operator', 'POST /api/ack': 'operator', 'POST /api/shelve': 'operator', 'POST /api/minor/clear': 'engineer', 'POST /api/alarmlog/clear': 'engineer', 'POST /api/plant': 'operator',
   'POST /api/plant-reset': 'operator', 'PUT /api/pens': 'operator',
   'POST /api/check': 'engineer', 'POST /api/download': 'engineer', 'PUT /api/source': 'engineer', 'POST /api/mode': 'engineer',
   'POST /api/scan': 'engineer', 'POST /api/force': 'engineer', 'PUT /api/sensors': 'engineer', 'PUT /api/actfaults': 'engineer',
@@ -190,6 +194,16 @@ const routes = {
   }),
   'GET /api/project': () => projectInfo(),
   'GET /api/history': () => rt.hist,
+  'GET /api/trend': (b, me, req) => {
+    const q = new URL(req.url, 'http://x').searchParams, r = rt.long.range(), to = +q.get('to') || Date.now(), from = +q.get('from') || to - 3600000;
+    const ask = String(q.get('tags') || '').toUpperCase().split(',').filter(Boolean).slice(0, 12), key = ask.map(k => rt.resolve(k)), d = rt.long.query([...new Set(key)], from, to, +q.get('steps') || 600);
+    d.v = Object.fromEntries(ask.map((k, i) => [k, d.v[key[i]]]));
+    return Object.assign({ ok: true, oldest: r.from, newest: r.to }, d);
+  },
+  'GET /api/alarmlog': (b, me, req) => { const q = new URL(req.url, 'http://x').searchParams; return { ok: true, rows: almLog.list({ ws: q.get('all') ? null : rt.project.ws, q: q.get('q'), limit: Math.min(5000, +q.get('limit') || 300) }) }; },
+  'POST /api/alarmlog/clear': (b, me) => { almLog.clear(rt.project.ws); rt.log('SYS', `Alarm history cleared by ${me.username}`); return { ok: true }; },
+  'POST /api/shelve': (b, me) => ({ ok: rt.shelve(String(b.id || ''), b.minutes, me.username) }),
+  'POST /api/minor/clear': () => { rt.minor = null; rt.minorSeen = {}; return { ok: true }; },
   'GET /api/events': () => rt.events,
   'POST /api/check': b => rt.download(cleanUnits(b), true, true),
   'POST /api/download': b => {
@@ -242,9 +256,9 @@ const routes = {
   },
   'PUT /api/hmitheme': b => { rt.project.hmiTheme = b.theme === 'dark' ? 'dark' : 'hp'; rt.projVer++; save(); return { ok: true }; },
   'PUT /api/hmi': b => { rt.project.hmi = b.hmi || []; rt.projVer++; save(); return { ok: true }; },
-  'PUT /api/alarms': b => { rt.project.alarms = b.alarms || []; rt.alm = {}; rt.almVer++; rt.projVer++; save(); return { ok: true }; },
-  'PUT /api/pens': b => { rt.project.pens = b.pens || []; save(); return { ok: true }; },
-  'POST /api/ack': b => { rt.ack(b.id || 'all'); return { ok: true }; },
+  'PUT /api/alarms': b => { rt.project.alarms = Array.isArray(b.alarms) ? b.alarms : []; rt.alm = {}; rt.almVer++; rt.projVer++; save(); return { ok: true }; },
+  'PUT /api/pens': b => { rt.project.pens = Array.isArray(b.pens) ? b.pens : []; save(); return { ok: true }; },
+  'POST /api/ack': (b, me) => { rt.ack(b.id || 'all', me.username); return { ok: true }; },
   'POST /api/scenario': (b, me) => switchTo(String(b.id || ''), me.username),
   'POST /api/workspace': (b, me) => switchTo(String(b.id || ''), me.username),
   'GET /api/workspaces': (b, me) => Object.assign({ ok: true, current: rt.project.ws }, wsm.list(me.username)),
@@ -443,6 +457,6 @@ const server = http.createServer(async (req, res) => {
 });
 server.listen(PORT, () => log(`PLCFACTORY ${pkg.version} on http://0.0.0.0:${PORT}  (data: ${DATA})`));
 
-const shutdown = () => { try { saveProject(); Object.assign(settings, { ws: rt.project.ws, scanMs: rt.scanMs }); writeSettings(); } catch {} process.exit(0); };
+const shutdown = () => { almLog.flush(); try { saveProject(); Object.assign(settings, { ws: rt.project.ws, scanMs: rt.scanMs }); writeSettings(); } catch {} process.exit(0); };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

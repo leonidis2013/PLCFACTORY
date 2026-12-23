@@ -17,6 +17,7 @@ function buildMap(rt) {
   const coils = [], di = [], ir = [], hr = [];
   const L = rt.leaves;
   for (const l of L) {
+    if (l.base === 'STRING') continue;
     const isBool = l.base === 'BOOL';
     if (l.kind === 'DO' && isBool) coils.push(l.key);
     else if (l.kind === 'DI' || (l.kind === 'SYS' && isBool)) di.push(l.key);
@@ -24,7 +25,7 @@ function buildMap(rt) {
     else if (l.kind === 'AO') hr.push(l.key);
   }
   for (const l of L) {          // memory (incl. UDT members and array elements)
-    if (l.kind !== 'MEM') continue;
+    if (l.kind !== 'MEM' || l.base === 'STRING') continue;
     if (l.base === 'BOOL') coils.push(l.key); else hr.push(l.key);
   }
   return { coils, di, ir, hr };

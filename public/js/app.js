@@ -9,7 +9,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 
 const S = {
   meta: null, info: null, snap: null, events: [], hist: { t: [], v: {} }, lastSample: 0,
-  sensors: [], ioDirty: false, alarmsDraft: [], pens: [], trendPaused: false, view: '3d',
+  sensors: [], ioDirty: false, alarmsDraft: [], pens: [], view: '3d',
   editorDirty: false, refreshing: false, renderer: null, tagRows: [], tagVerShown: -1, almVerShown: -1, evVerShown: -1,
 };
 
@@ -36,14 +36,22 @@ function toast(msg, err) {
   const t = $('#toast'); t.textContent = msg; t.className = err ? 'err' : ''; t.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, err ? 5000 : 2200);
 }
+/** IEC or Rockwell member name (.DN .ACC .PRE .EN .TT) of a timer or counter */
+function fbMember(o, m) {
+  if (m in o) return o[m];
+  const k = { DN: ['Q', 'QU'], ACC: ['ET', 'CV'], PRE: ['PT', 'PV'], EN: ['IN'] }[m];
+  if (k) return o[k.find(x => x in o)];
+  return m === 'TT' && 'ET' in o ? o.IN !== o.Q : undefined;
+}
 const App = {
   val(name) {
     if (!S.snap || !name) return undefined;
     const N = String(name).toUpperCase();
     const N2 = N.replace(/\s+/g, '');
     if (N2 in S.snap.tags) return S.snap.tags[N2];
+    if (N2.startsWith('PROGRAM:') && !S.info.tags.some(t => t.key.startsWith(N2.split(/[.[]/).slice(0, 2).join('.')))) { const s = N2.replace(/^PROGRAM:[^.]+\./, ''); if (S.info.tags.some(t => t.key === s || t.key === s.replace(/\.[^.]*$/, ''))) return App.val(s); }
     const d = N2.lastIndexOf('.');
-    if (d > 0) { const fb = S.snap.fb[N2.slice(0, d)]; return fb ? fb[N2.slice(d + 1)] : undefined; }
+    if (d > 0) { const fb = S.snap.fb[N2.slice(0, d)]; return fb ? fbMember(fb, N2.slice(d + 1)) : undefined; }
     return undefined;
   },
   has(name) { const v = App.val(name); return v !== undefined; },
@@ -61,11 +69,14 @@ function fmt(v, dec) {
   if (v === undefined || v === null) return '—';
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
   if (typeof v !== 'number') return String(v);
+  if (Math.abs(v) >= 3.4e38) return v < 0 ? '-1.$' : '1.$';      // how Logix shows an infinite REAL
   if (dec === undefined) dec = Number.isInteger(v) ? 0 : Math.abs(v) >= 100 ? 1 : Math.abs(v) >= 10 ? 2 : 3;
   return v.toFixed(dec);
 }
+const enumOf = type => ((S.info && S.info.types || []).find(t => t.kind === 'enum' && t.name === type) || {}).values;
 function fmtTag(t, v) {
   if (t && t.type === 'TIME') return v >= 1000 ? (v / 1000).toFixed(2) + ' s' : v + ' ms';
+  const en = t && enumOf(t.type); if (en) { const n = Object.keys(en).find(k => en[k] === v); return n ? `${n} (${v})` : fmt(v); }
   return fmt(v);
 }
 
@@ -78,7 +89,7 @@ function setTab(t) {
   try { localStorage.setItem('plcf.tab', t); } catch (e) {}
   if (t === 'hmi') HMI.layout();
   if (t === 'tags') buildTags();
-  if (t === 'alarms') { renderAlarmCfg(); renderAlarms(true); renderEvents(); }
+  if (t === 'alarms') { loadAlarmLog(); renderAlarmCfg(); renderAlarms(true); renderEvents(); }
   if (t === 'io') renderIo();
   if (t === 'trend') renderPens();
   if (t === 'learn') $('#learn').innerHTML = LEARN.html(S.info, S.meta);
@@ -116,7 +127,7 @@ function themeChanged() {
   const pref = PLCF_THEME.get();
   $('#themeBtn').innerHTML = THEME_ICON[pref]; $('#themeBtn').title = `Theme: ${pref === 'auto' ? 'follow system' : pref} (click to change)`;
   const cs = getComputedStyle(document.documentElement);
-  S.trendCol = { grid: cs.getPropertyValue('--line').trim(), text: cs.getPropertyValue('--dim').trim() };
+  S.trendCol = { bg: cs.getPropertyValue('--surface').trim(), grid: cs.getPropertyValue('--line').trim(), text: cs.getPropertyValue('--dim').trim() };
 }
 $('#themeBtn').onclick = () => { const n = PLCF_THEME.cycle(); toast(n === 'auto' ? 'Theme follows your system' : `${n[0].toUpperCase() + n.slice(1)} theme`); };
 window.addEventListener('plcf-theme', themeChanged);
@@ -394,77 +405,110 @@ const TEMPLATES = {
 };
 function canonUnits(b) {           // mirrors server/engine/runtime.js canonUnits
   const str = (v, max) => String(v == null ? '' : v).slice(0, max);
-  const pous = (Array.isArray(b.pous) ? b.pous : []).slice(0, 32).map((p, i) => {
+  const unit = (p, i) => {
     const o = { id: str(p.id || 'p' + i, 40), name: str(p.name || 'Program' + (i + 1), 32).trim(), lang: p.lang === 'LD' ? 'LD' : 'ST' };
     if (o.lang === 'LD') o.rungs = (Array.isArray(p.rungs) ? p.rungs : []).slice(0, 500).map(r => ({
       comment: str(r.comment, 300),
       rows: (Array.isArray(r.rows) ? r.rows : []).slice(0, 12).map(row => (Array.isArray(row) ? row : []).slice(0, 16).map(el => ({ t: str(el.t, 8), a: str(el.a, 120), b: str(el.b, 120), op: str(el.op, 3) }))),
       ...(Array.isArray(r.post) && r.post.length ? { post: r.post.slice(0, 16).map(el => ({ t: str(el.t, 8), a: str(el.a, 120), b: str(el.b, 120), op: str(el.op, 3) })) } : {}),
-      outs: (Array.isArray(r.outs) ? r.outs : []).slice(0, 12).map(el => ({ t: str(el.t, 8), a: str(el.a, 200), b: str(el.b, 120), c: str(el.c, 120) })),
+      outs: (Array.isArray(r.outs) ? r.outs : []).slice(0, 12).map(el => ({ t: str(el.t, 8), a: str(el.a, 200), b: str(el.b, 120), c: str(el.c, 120), ...(el.args && typeof el.args === 'object' ? { args: Object.fromEntries(Object.entries(el.args).slice(0, 40).map(([k, v]) => [str(k, 40), str(v, 120)])) } : {}) })),
     }));
     else o.src = str(p.src, 400000);
+    if (o.lang === 'LD' && p.decl) o.decl = str(p.decl, 100000);
+    if (p.desc) o.desc = str(p.desc, 300);
     return o;
-  });
-  return { types: str(b.types, 200000), globals: str(b.globals, 200000), pous };
+  };
+  const pous = (Array.isArray(b.pous) ? b.pous : []).slice(0, 32).map(unit), aois = (Array.isArray(b.aois) ? b.aois : []).slice(0, 64).map(unit);
+  return { types: str(b.types, 200000), globals: str(b.globals, 200000), ...(aois.length ? { aois } : {}), pous };
 }
 function unitsFromInfo() {
   const p = S.info.project, d = p.draft;
-  return canonUnits(d && Array.isArray(d.pous) ? d : { types: p.types, globals: p.globals, pous: p.pous });
+  return canonUnits(d && Array.isArray(d.pous) ? d : { types: p.types, globals: p.globals, aois: p.aois, pous: p.pous });
 }
-const curPou = () => S.units.pous.find(p => p.id === S.cur);
+const curPou = () => S.units.pous.find(p => p.id === S.cur) || (S.units.aois || []).find(p => p.id === S.cur);
+const curAoi = () => (S.units.aois || []).find(p => p.id === S.cur);
 const isDirty = () => JSON.stringify(canonUnits(S.units)) !== S.info.loaded;
 function unitText() { if (S.cur === 'types') return S.units.types; if (S.cur === 'globals') return S.units.globals; const p = curPou(); return p ? p.src || '' : ''; }
 function setUnitText(v) { if (S.cur === 'types') S.units.types = v; else if (S.cur === 'globals') S.units.globals = v; else { const p = curPou(); if (p) p.src = v; } }
-function unitIdByName(n) { if (n === 'Data types') return 'types'; if (n === 'Globals') return 'globals'; const p = S.units.pous.find(q => q.name === n); return p ? p.id : null; }
+function unitIdByName(n) { if (n === 'Data types') return 'types'; if (n === 'Globals') return 'globals'; const p = S.units.pous.concat(S.units.aois || []).find(q => q.name === n); return p ? p.id : null; }
 
 function renderProgram() {
   if (!S.units) return;
   if (S.cur !== 'types' && S.cur !== 'globals' && !curPou()) S.cur = S.units.pous[0] ? S.units.pous[0].id : 'globals';
   const eng = can('engineer');
-  const items = [['types', 'Data types', 'TYPE'], ['globals', 'Globals', 'VAR']].concat(S.units.pous.map((p, i) => [p.id, p.name, p.lang, i + 1]));
+  const items = [['types', 'Data types', 'TYPE'], ['globals', 'Globals', 'VAR']].concat((S.units.aois || []).map(a => [a.id, a.name, 'AOI']), S.units.pous.map((p, i) => [p.id, p.name, p.lang, i + 1]));
   $('#unitBar').innerHTML = items.map(([id, n, l, ord]) => `<button class="unit ${l}${id === S.cur ? ' on' : ''}" data-u="${esc(id)}">${ord ? `<span class="ord">${ord}</span>` : ''}<i>${l}</i>${esc(n)}</button>`).join('') +
-    (eng ? '<button class="unit add" id="addPou">＋ Program</button><button class="unit add" id="addTag">＋ Tag</button>' : '');
+    (eng ? '<button class="unit add" id="addPou">＋ Program</button><button class="unit add" id="addAoi" title="Add-On Instruction: your own reusable block">＋ AOI</button><button class="unit add" id="addTag">＋ Tag</button>' : '');
   $$('#unitBar [data-u]').forEach(b => b.onclick = () => { S.cur = b.dataset.u; showErr({ ok: true }); renderProgram(); });
   if ($('#addPou')) $('#addPou').onclick = addPouDialog;
   if ($('#addTag')) $('#addTag').onclick = addTagDialog;
-  const p = curPou();
+  if ($('#addAoi')) $('#addAoi').onclick = EDT.addAoi;
+  const p = curPou(), aoi = curAoi();
   let head = '';
   if (S.cur === 'types') head = '<span class="muted small">User-defined types: <code>TYPE Name : STRUCT … END_STRUCT; END_TYPE</code>. Use them in any program, e.g. <code>Track : ARRAY[0..9] OF VialData;</code></span>';
   else if (S.cur === 'globals') head = '<span class="muted small">Variables declared here (<code>VAR_GLOBAL … END_VAR</code>) are shared by all programs — ladder programs use these.</span>';
+  else if (aoi) {
+    const inst = EDT.instances(aoi.name); if (!inst.includes(S.aoiMon)) S.aoiMon = inst[0] || null;
+    head = `<label class="small muted">Name <input id="aoiName" value="${esc(aoi.name)}" ${eng ? '' : 'disabled'} maxlength="32"></label>
+      <span class="tagk ${aoi.lang}">Add-On Instruction · ${aoi.lang === 'LD' ? 'Ladder' : 'ST'}</span>
+      ${inst.length ? `<label class="small muted">Watch <select id="aoiMon" title="Show live values of this instance">${inst.map(i => `<option ${i === S.aoiMon ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select></label>` : '<span class="muted small">Not used yet: add a tag of this type, then call it from a program.</span>'}
+      ${eng ? '<span class="grow"></span><button id="aoiUse" title="Copy a call in Structured Text">Copy call</button><button id="pouDel" class="danger">Delete</button>' : ''}`;
+  }
   else if (p) head = `<label class="small muted">Name <input id="pouName" value="${esc(p.name)}" ${eng ? '' : 'disabled'} maxlength="32"></label>
     <span class="tagk ${p.lang}">${p.lang === 'LD' ? 'Ladder Diagram' : 'Structured Text'}</span>
     <span class="muted small">Runs ${S.units.pous.indexOf(p) + 1} of ${S.units.pous.length} each scan</span>
     ${eng ? `<span class="grow"></span><button id="pouUp" title="Run earlier">↑</button><button id="pouDown" title="Run later">↓</button><button id="pouDel" class="danger">Delete</button>` : ''}`;
   $('#unitHead').innerHTML = head;
   if ($('#pouName')) $('#pouName').oninput = e => { p.name = e.target.value; edited(false); $$('#unitBar .unit.on')[0].lastChild.textContent = p.name; };
+  if ($('#aoiName')) $('#aoiName').onchange = e => { if (EDT.rename(aoi, e.target.value.trim())) { edited(); renderProgram(); } else e.target.value = aoi.name; };
+  if ($('#aoiMon')) $('#aoiMon').onchange = e => { S.aoiMon = e.target.value; };
+  if ($('#aoiUse')) $('#aoiUse').onclick = () => { const t = EDT.usage(aoi); try { navigator.clipboard.writeText(t); toast('Copied ' + t); } catch (e) { toast(t); } };
   if ($('#pouUp')) $('#pouUp').onclick = () => movePou(-1);
   if ($('#pouDown')) $('#pouDown').onclick = () => movePou(1);
   if ($('#pouDel')) $('#pouDel').onclick = e => {
-    if (S.units.pous.length <= 1) return toast('A project needs at least one program', true);
-    if (e.target.dataset.sure !== '1') { e.target.dataset.sure = '1'; e.target.textContent = 'Delete program?'; return; }
-    S.units.pous = S.units.pous.filter(x => x !== p); S.cur = S.units.pous[0].id; edited(); renderProgram();
+    if (!aoi && S.units.pous.length <= 1) return toast('A project needs at least one program', true);
+    if (e.target.dataset.sure !== '1') { e.target.dataset.sure = '1'; e.target.textContent = aoi ? 'Delete it?' : 'Delete program?'; return; }
+    if (aoi) { S.units.aois = S.units.aois.filter(x => x !== aoi); if (!S.units.aois.length) delete S.units.aois; } else S.units.pous = S.units.pous.filter(x => x !== p); S.cur = S.units.pous[0].id; edited(); renderProgram();
   };
   const ld = p && p.lang === 'LD';
   $('#stEditor').hidden = ld; $('#ldEditor').hidden = !ld;
-  if (ld) LDE.mount($('#ldEditor'), p, { editable: eng, onChange: () => edited(), tagNames: ldTagNames, isDeclared, declare: (n, t) => { declareTag(n, t); toast(`${n} : ${t} added to Globals — Download to use it`); } });
+  const db = $('#declBox'), dc = $('#declCode'); db.hidden = !ld;
+  if (ld) {
+    if (db.dataset.for !== p.id) { db.dataset.for = p.id; db.open = !!aoi; }
+    $('#declSum').textContent = aoi ? 'Parameters and local tags' : 'Program tags' + (p.decl ? '' : ' (none: this program uses Globals)');
+    if (dc.value !== (p.decl || '')) dc.value = p.decl || ''; dc.readOnly = !eng; dc.rows = Math.min(16, Math.max(4, dc.value.split('\n').length + 1));
+  }
+  if (ld) LDE.mount($('#ldEditor'), p, { editable: eng, onChange: () => edited(), tagNames: ldTagNames, isDeclared, val: EDT.val, aois: () => (S.units.aois || []).filter(a => a !== aoi).map(a => a.name), params: EDT.params, where: aoi ? 'this instruction' : 'Globals', find: EDT.find,
+    declare: (n, t) => { declareTag(n, t); toast(`${n} : ${t} added to ${aoi ? 'the local tags' : 'Globals'} — Download to use it`); } });
   else { if (code.value !== unitText()) code.value = unitText(); code.readOnly = !eng; renderGutter(S.errLine); }
   progStatus();
   renderTypeList();
+  EDT.buttons();
 }
-function ldTagNames() { const c = tagCatalog(); return [...c.io.map(t => t.n), ...c.mem.map(t => t.n), ...[].concat(...c.fb.map(f => f.members.map(m => m.n)))]; }
+function ldTagNames() { const c = tagCatalog(); return ['S:FS', ...c.io.map(t => t.n), ...c.mem.map(t => t.n), ...[].concat(...c.fb.map(f => f.members.map(m => m.n)))]; }
 /* names declared in the editor's (not yet downloaded) units */
 function draftDecls() {
-  const out = [], txt = [S.units.globals || ''].concat((S.units.pous || []).filter(p => p.lang !== 'LD').map(p => p.src || '')).join('\n');
+  const out = [], txt = [S.units.globals || ''].concat((S.units.pous || []).map(EDT.declText)).join('\n');
   for (const blk of txt.match(/\bVAR(?:_GLOBAL)?\b[\s\S]*?\bEND_VAR\b/gi) || [])
     for (const m of blk.matchAll(/^\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:/gm)) for (const n of m[1].split(',')) out.push(n.trim());
   return out;
 }
 function isDeclared(name) {
-  const N = String(name).toUpperCase();
-  return S.info.tags.some(t => t.name.toUpperCase() === N) || draftDecls().some(d => d.toUpperCase() === N);
+  const N = String(name).toUpperCase(), a = curAoi();
+  if (a) return N === 'FIRSTSCAN' || N === 'ENABLEIN' || N === 'ENABLEOUT' || EDT.parseDecl(EDT.declText(a)).some(d => d.name.toUpperCase() === N);
+  return S.info.tags.some(t => localName(t.name).toUpperCase() === N) || draftDecls().some(d => d.toUpperCase() === N);
 }
-function declareTag(name, type) {
+/** Program:Main.Step is just Step while Main is open */
+function localName(n) { const p = S.units && curPou(), pre = p ? `Program:${EDT.strip(p.name)}.` : null; return pre && n.toUpperCase().startsWith(pre.toUpperCase()) ? n.slice(pre.length) : n; }
+function declareTag(name, type, scope) {
   if (isDeclared(name)) return;
+  const u = curAoi() || (scope === 'program' ? curPou() : null);
+  if (u) {
+    const k = u.lang === 'LD' ? 'decl' : 'src', t = u[k] || '', ln = `  ${name} : ${type};`;
+    u[k] = /\bVAR\b(?!\s+(?:CONSTANT|RETAIN|PERSISTENT))[\s\S]*?\bEND_VAR\b/i.test(t) ? t.replace(/(\bVAR\b(?!\s+(?:CONSTANT|RETAIN|PERSISTENT))[\s\S]*?)(\n?\s*END_VAR)/i, (m, a, b) => `${a.replace(/\s*$/, '')}\n${ln}${b.startsWith('\n') ? b : '\n' + b.trim()}`) : `VAR\n${ln}\nEND_VAR\n${t}`;
+    if (u.lang === 'LD') { const d = $('#declCode'); d.value = u.decl; d.rows = Math.min(16, d.value.split('\n').length + 1); }
+    return edited();
+  }
   let g = S.units.globals || '';
   const line = `  ${name} : ${type};`;
   if (/\bVAR_GLOBAL\b[\s\S]*?\bEND_VAR\b/i.test(g)) g = g.replace(/(\bVAR_GLOBAL\b[\s\S]*?)(\n?\s*END_VAR)/i, (m, a, b) => `${a.replace(/\s*$/, '')}\n${line}${b.startsWith('\n') ? b : '\n' + b.trim()}`);
@@ -477,11 +521,14 @@ function movePou(d) {
   if (j < 0 || j >= a.length) return;
   [a[i], a[j]] = [a[j], a[i]]; edited(); renderProgram();
 }
+const TAG_TYPES = ['BOOL', 'SINT', 'INT', 'DINT', 'REAL', 'STRING', 'TIME', 'TON', 'TOF', 'RTO', 'TP', 'CTU', 'CTD', 'R_TRIG', 'F_TRIG', 'PID'];
 function addTagDialog() {
-  const types = ['BOOL', 'INT', 'DINT', 'REAL', 'TIME', 'TON', 'TOF', 'TP', 'CTU', 'CTD', 'R_TRIG', 'F_TRIG'].concat((S.info.types || []).map(t => t.name).filter(n => !/^ARRAY/i.test(n)));
-  modal(`<h3>New tag</h3><p class="muted small">Adds a global variable that every program — ST or ladder — can use. Download to put it in the PLC.</p>
+  const cp = curPou(), aoi = curAoi();
+  const types = TAG_TYPES.concat((S.units.aois || []).map(a => a.name), (S.info.types || []).map(t => t.name).filter(n => !/^ARRAY/i.test(n)));
+  modal(`<h3>New tag</h3><p class="muted small">Download to put it in the PLC.</p>
     <div class="row"><label class="f grow">Name<input id="ntName" placeholder="Motor_Running" autocomplete="off" spellcheck="false"></label>
     <label class="f">Data type<select id="ntType">${[...new Set(types)].map(t => `<option>${esc(t)}</option>`).join('')}</select></label></div>
+    ${aoi ? '' : `<label class="f">Scope<select id="ntScope"><option value="">Controller: every program can use it</option>${cp ? `<option value="program">Program: only ${esc(cp.name)}</option>` : ''}</select></label>`}
     <p id="ntErr" class="warn small"></p>
     <div class="row" style="justify-content:flex-end"><button id="xNo">Cancel</button><button id="xYes" class="primary">Add tag</button></div>`);
   $('#ntName').focus();
@@ -490,7 +537,7 @@ function addTagDialog() {
     const n = $('#ntName').value.trim();
     if (!/^[A-Za-z_][A-Za-z0-9_]{0,31}$/.test(n)) { $('#ntErr').textContent = 'Use letters, digits and _ (start with a letter).'; return; }
     if (isDeclared(n)) { $('#ntErr').textContent = `${n} already exists.`; return; }
-    declareTag(n, $('#ntType').value); closeModal(); renderProgram(); toast(`${n} added to Globals — press Download`);
+    declareTag(n, $('#ntType').value, $('#ntScope') && $('#ntScope').value); closeModal(); renderProgram(); toast(`${n} added — press Download`);
   };
   $('#xYes').onclick = go; $('#ntName').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
@@ -498,7 +545,7 @@ function addPouDialog() {
   modal(`<h3>Add a program</h3><form id="npF" class="menu">
     <label class="f">Name<input id="npName" maxlength="32" value="Program${S.units.pous.length + 1}" required></label>
     <label class="f">Language<select id="npLang"><option value="LD">Ladder Diagram (LD)</option><option value="ST">Structured Text (ST)</option></select></label>
-    <p class="role-note">Programs run one after another every scan, in the order shown. Variables used by more than one program belong in <b>Globals</b>.</p>
+    <p class="role-note">Programs run one after another every scan, in the order shown. Tags declared in a program belong to it. Put shared ones in <b>Globals</b>.</p>
     <div class="row" style="justify-content:flex-end"><button type="button" id="npNo">Cancel</button><button class="primary" type="submit">Add</button></div></form>`);
   $('#npNo').onclick = closeModal;
   $('#npF').onsubmit = e => {
@@ -512,8 +559,8 @@ function addPouDialog() {
   };
 }
 function renderTypeList() {
-  const t = S.info.types || [];
-  $('#typeList').innerHTML = t.length ? t.map(x => `<div style="margin:4px 0"><code>${esc(x.name)}</code> ${x.fields ? ': STRUCT ' + x.fields.map(f => `<span class="muted">${esc(f.name)}</span> ${esc(f.type)}`).join(' · ') : esc(x.of || '')}</div>`).join('')
+  const t = (S.info.types || []).filter(x => x.kind !== 'aoi');
+  $('#typeList').innerHTML = t.length ? t.map(x => `<div style="margin:4px 0"><code>${esc(x.name)}</code> ${x.fields ? ': STRUCT ' + x.fields.map(f => `<span class="muted">${esc(f.name)}</span> ${esc(f.type)}`).join(' · ') : x.values ? ': ' + Object.entries(x.values).map(([k, v]) => `${esc(k)} <span class="muted">${v}</span>`).join(' · ') : esc(x.of || '')}</div>`).join('')
     : '<span class="muted">No UDTs downloaded yet. Write them in <b>Data types</b>.</span>';
 }
 function renderGutter(errLine) {
@@ -527,7 +574,7 @@ function renderGutter(errLine) {
 }
 code.addEventListener('scroll', () => { $('#gutter').scrollTop = code.scrollTop; });
 const saveDraft = debounce(() => { if (can('engineer')) api('PUT', '/api/source', canonUnits(S.units)); }, 1200);
-function edited(save = true) { S.editorDirty = isDirty(); progStatus(); saveDraft(); markErrStale(); chipsLater(); }
+function edited(save = true, fromUndo) { if (!fromUndo) EDT.note(); S.editorDirty = isDirty(); progStatus(); saveDraft(); markErrStale(); chipsLater(); }
 /* Errors are only checked when you press Check or Download. After an edit, an old error stays visible but is
    marked as being from the last check, so it is never mistaken for the current state of the editor. */
 function markErrStale() {
@@ -538,6 +585,7 @@ function markErrStale() {
   if (S.units && curPou() && curPou().lang === 'LD') LDE.showError(0, true);
 }
 const chipsLater = debounce(() => renderIoChips(), 800);
+$('#declCode').addEventListener('input', e => { const p = curPou(); if (!p) return; if (e.target.value.trim()) p.decl = e.target.value; else delete p.decl; edited(); });
 code.addEventListener('input', () => { setUnitText(code.value); renderGutter(S.errLine); edited(); });
 code.addEventListener('keydown', e => {
   if (e.key === 'Tab') { e.preventDefault(); code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end'); code.dispatchEvent(new Event('input')); }
@@ -554,12 +602,13 @@ function showErr(r, quiet) {
   if (r.ok) { bar.hidden = true; S.errLine = null; renderGutter(); if (S.units && curPou() && curPou().lang === 'LD') LDE.showError(0, quiet); return; }
   const id = r.unit ? unitIdByName(r.unit) : null;
   if (id && id !== S.cur) { if (quiet) { bar.hidden = false; bar.textContent = `${r.unit} · ${r.rung ? 'Rung ' + r.rung + ': ' : 'Line ' + r.line + ': '}${r.msg.replace(/^Rung \d+: /, '')}`; bar.onclick = () => { S.cur = id; renderProgram(); showErr(r); }; return; } S.cur = id; renderProgram(); }
-  bar.hidden = false; bar.textContent = `${r.unit ? r.unit + ' · ' : ''}${r.rung ? '' : 'Line ' + r.line + ': '}${r.msg}`;
-  const und = /Undeclared variable '([A-Za-z_]\w*)'/.exec(r.msg || '');
+  if (r.decl) $('#declBox').open = true;
+  bar.hidden = false; bar.textContent = `${r.unit ? r.unit + ' · ' : ''}${r.rung || r.decl || !r.line ? '' : 'Line ' + r.line + ': '}${r.msg}`;
+  const und = /Undeclared variable '([A-Za-z_]\w*)'/.exec(r.msg || '') || /'([A-Za-z_]\w*)' isn't a parameter or local tag/.exec(r.msg || '');
   if (und && can('engineer')) {
     const n = und[1], fix = document.createElement('span');
     fix.className = 'fix';
-    fix.innerHTML = ` <select>${['BOOL', 'INT', 'DINT', 'REAL', 'TIME', 'TON', 'TOF', 'TP', 'CTU', 'CTD', 'R_TRIG', 'F_TRIG'].map(t => `<option>${t}</option>`).join('')}</select> <button class="primary">Declare ${esc(n)} in Globals</button>`;
+    fix.innerHTML = ` <select>${TAG_TYPES.map(t => `<option>${t}</option>`).join('')}</select> <button class="primary">Declare ${esc(n)} ${curAoi() ? 'as a local tag' : 'in Globals'}</button>`;
     fix.onclick = e => e.stopPropagation();
     fix.querySelector('button').onclick = () => { declareTag(n, fix.querySelector('select').value); bar.hidden = true; renderProgram(); toast(`${n} declared — press Download`); };
     bar.appendChild(fix);
@@ -584,7 +633,14 @@ async function download(cold) {
 $('#dlBtn').onclick = () => download(false);
 $('#coldBtn').onclick = () => download(true);
 $('#chkBtn').onclick = async () => { const r = await api('POST', '/api/check', canonUnits(S.units)); showErr(r); toast(r.ok ? `No errors (${r.vars} variables)` : 'Errors found', !r.ok); };
-$('#revertBtn').onclick = () => { S.units = JSON.parse(S.info.loaded); S.editorDirty = false; saveDraft(); showErr({ ok: true }); renderProgram(); };
+function revert() { S.units = JSON.parse(S.info.loaded); S.editorDirty = false; saveDraft(); showErr({ ok: true }); renderProgram(); EDT.push(); }
+$('#revertBtn').onclick = () => {
+  if (!S.editorDirty) return toast('Nothing to revert: the editor matches the PLC');
+  EDT.push();
+  modal(`<h3>Discard your edits?</h3><p class="muted">The editor goes back to the program that is in the PLC. You can still press Undo afterwards.</p>
+    <div class="row" style="justify-content:flex-end"><button id="xNo">Keep editing</button><button id="xYes" class="danger">Discard edits</button></div>`);
+  $('#xNo').onclick = closeModal; $('#xYes').onclick = () => { closeModal(); revert(); };
+};
 $('#exampleBtn').onclick = () => {
   const what = { lesson: 'the lesson starter program', challenge: 'the program as it was when the work order was raised', sandbox: 'the program of the machine template' }[S.info.kind] || "this plant's example program";
   modal(`<h3>Restore ${what}?</h3><p class="muted">This replaces the data types, globals and all programs, and downloads it.</p>
@@ -600,9 +656,15 @@ $('#exampleBtn').onclick = () => {
    (Batch.Q, Warn.ET …) — from the PLC, plus declarations in the editor that aren't downloaded yet */
 function tagCatalog() {
   const IO = { DI: 1, AI: 1, DO: 1, AO: 1, SYS: 1 }, hidden = n => /^_L\d+_/i.test(n);
-  const io = [], mem = [], fb = [], seen = new Set();
+  const io = [], mem = [], fb = [], seen = new Set(), aoi = curAoi();
   const fbMembers = (name, type) => { const d = S.meta.fbTypes[String(type).toUpperCase()]; return d ? Object.keys(d.out).map(k => ({ n: `${name}.${k}`, type: d.out[k], out: true })).concat(Object.keys(d.in).map(k => ({ n: `${name}.${k}`, type: d.in[k], out: false }))) : []; };
-  for (const t of S.info.tags) {
+  if (aoi) {       // inside an instruction only its own tags exist
+    for (const d of EDT.parseDecl(EDT.declText(aoi))) S.meta.fbTypes[d.type.toUpperCase()] ? fb.push({ n: d.name, type: d.type.toUpperCase(), members: fbMembers(d.name, d.type) }) : mem.push({ n: d.name, type: d.type, desc: { in: 'input', out: 'output', io: 'InOut', local: 'local' }[d.dir] });
+    return { io, mem, fb };
+  }
+  for (const t0 of S.info.tags) {
+    const t = Object.assign({}, t0, { name: localName(t0.name) });
+    if (/^Program:/i.test(t.name)) continue;       // another program's own tag
     if (hidden(t.name) || seen.has(t.name.toUpperCase())) continue;
     seen.add(t.name.toUpperCase());
     if (IO[t.kind]) io.push({ n: t.name, type: t.type, kind: t.kind, desc: t.desc });
@@ -618,7 +680,7 @@ function tagCatalog() {
   return { io, mem, fb };
 }
 function draftDeclTypes() {
-  const out = [], txt = [S.units.globals || ''].concat((S.units.pous || []).filter(p => p.lang !== 'LD').map(p => p.src || '')).join('\n').replace(/\(\*[\s\S]*?\*\)/g, ' ');
+  const out = [], txt = [S.units.globals || ''].concat((S.units.pous || []).map(EDT.declText)).join('\n').replace(/\(\*[\s\S]*?\*\)/g, ' ');
   for (const blk of txt.match(/\bVAR(?:_GLOBAL)?\b[\s\S]*?\bEND_VAR\b/gi) || [])
     for (const part of blk.replace(/^\s*VAR(?:_GLOBAL)?\b(?:\s+(?:RETAIN|PERSISTENT|CONSTANT)\b)?/i, '').replace(/\bEND_VAR\b\s*$/i, '').split(';')) {
       const m = /^\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:\s*([A-Za-z_][\w]*(?:\s*\[[^\]]*\]\s*OF\s*\w+)?)/i.exec(part);
@@ -861,18 +923,41 @@ function renderAlarms(force) {
   $('#almList').innerHTML = s.alarms.map(a => `<div class="almrow ${a.pri} ${a.active ? 'act' : 'rtn'} ${a.acked ? '' : 'un'}">
     <span class="pri ${a.pri}">${a.pri}</span><span class="small">${new Date(a.t).toLocaleTimeString()}</span>
     <span>${esc(a.msg)} <span class="muted small">${a.active ? (a.acked ? 'active, acknowledged' : 'ACTIVE') : 'returned to normal, not acknowledged'}</span></span>
-    ${a.acked ? '<span></span>' : `<button data-ack="${a.id}">Ack</button>`}</div>`).join('') || '<p class="muted">No active alarms.</p>';
+    <span class="row" style="gap:6px;flex-wrap:nowrap">${can('operator') ? `<button data-shelve="${a.id}" title="Hide this alarm for a while">Shelve</button>` : ''}${a.acked ? '' : `<button data-ack="${a.id}">Ack</button>`}</span></div>`).join('') || '<p class="muted">No active alarms.</p>';
   $$('[data-ack]').forEach(b => b.onclick = () => api('POST', '/api/ack', { id: b.dataset.ack }));
+  $$('[data-shelve]').forEach(b => b.onclick = () => shelveDialog(s.alarms.find(a => a.id === b.dataset.shelve)));
+  const sh = s.shelved || [];
+  $('#almShelf').innerHTML = sh.length ? `<div class="shelf"><b>Shelved</b>${sh.map(a => `<div class="row between"><span>${esc(a.msg)} <span class="muted small">${a.active ? 'in alarm · ' : ''}back at ${new Date(a.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></span>${can('operator') ? `<button data-unshelve="${a.id}">Unshelve</button>` : ''}</div>`).join('')}</div>` : '';
+  $$('[data-unshelve]').forEach(b => b.onclick = () => api('POST', '/api/shelve', { id: b.dataset.unshelve, minutes: 0 }));
+  loadAlarmLog();
 }
+function shelveDialog(a) {
+  if (!a) return;
+  modal(`<h3>Shelve this alarm?</h3><p><b>${esc(a.msg)}</b></p><p class="muted small">It leaves the alarm list and banner for this long, but is still recorded. It comes back by itself.</p>
+    <div class="menu">${[[5, '5 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours']].map(([m, l]) => `<button data-m="${m}">${l}</button>`).join('')}</div><div class="row" style="justify-content:flex-end"><button id="xNo">Cancel</button></div>`);
+  $('#xNo').onclick = closeModal; $$('#mbody [data-m]').forEach(b => b.onclick = () => { closeModal(); api('POST', '/api/shelve', { id: a.id, minutes: +b.dataset.m }); });
+}
+const AL_TX = { ALARM: 'In alarm', CLEAR: 'Cleared', ACK: 'Acknowledged', SHELVE: 'Shelved', UNSHELVE: 'Unshelved' };
+const alarmLogUrl = n => `/api/alarmlog?limit=${n}&q=${encodeURIComponent($('#ahQ').value.trim())}${$('#ahAll').checked ? '&all=1' : ''}`;
+const loadAlarmLog = debounce(async () => {
+  const r = await api('GET', alarmLogUrl(200)); if (!r.ok) return;
+  $('#ahList').innerHTML = r.rows.map(e => `<div class="ah"><span class="muted">${esc(stamp(e.t).slice(5, 19))}</span><span class="ty ${esc(e.type)}">${esc(AL_TX[e.type] || e.type)}</span><span><b>${esc(e.msg)}</b> <span class="muted">${[e.pri, e.val !== undefined && e.val !== null && typeof e.val !== 'boolean' ? `${e.tag} = ${e.val}` : e.tag, e.note, e.user, $('#ahAll').checked ? e.ws : ''].filter(Boolean).map(esc).join(' · ')}</span></span></div>`).join('') || '<p class="muted">Nothing recorded yet.</p>';
+}, 250);
+$('#ahQ').oninput = loadAlarmLog; $('#ahAll').onchange = loadAlarmLog;
+$('#ahCsv').onclick = async () => { const r = await api('GET', alarmLogUrl(5000)); if (!r.rows.length) return toast('Nothing to export', true); saveCsv('alarms-' + S.info.ws, [['Time', 'Event', 'Priority', 'Message', 'Tag', 'Value', 'Note', 'User', 'Machine'], ...r.rows.map(e => [stamp(e.t), AL_TX[e.type] || e.type, e.pri, e.msg, e.tag, typeof e.val === 'boolean' ? (e.val ? 'TRUE' : 'FALSE') : e.val, e.note, e.user, e.ws])]); toast(`${r.rows.length} rows exported`); };
+$('#ahClear').onclick = () => {
+  modal(`<h3>Clear this machine's alarm history?</h3><p class="muted">Every saved entry for ${esc(S.info.wsName || 'this machine')} is deleted. This can't be undone. Other machines keep theirs.</p><div class="row" style="justify-content:flex-end"><button id="xNo">Cancel</button><button id="xYes" class="danger">Delete history</button></div>`);
+  $('#xNo').onclick = closeModal; $('#xYes').onclick = async () => { closeModal(); await api('POST', '/api/alarmlog/clear'); loadAlarmLog(); };
+};
 $('#ackAllBtn').onclick = () => api('POST', '/api/ack', { id: 'all' });
 function renderAlarmCfg() {
   S.alarmsDraft = JSON.parse(JSON.stringify(S.info.project.alarms));
   const rows = () => {
     $('#almCfg').innerHTML = '<datalist id="tagDL">' + App.tagNames().map(n => `<option value="${esc(n)}">`).join('') + '</datalist>' +
-      '<div class="cfgrow small muted"><span>Tag</span><span>Condition</span><span>Value</span><span>Message</span><span>Priority</span><span></span></div>' +
+      '<div class="cfgrow small muted"><span>Tag</span><span>Condition</span><span>Value</span><span title="The condition must last this long">Delay (s)</span><span title="How far the value must come back before the alarm clears">Deadband</span><span>Message</span><span>Priority</span><span></span></div>' +
       S.alarmsDraft.map((a, i) => `<div class="cfgrow" data-i="${i}"><input list="tagDL" data-k="tag" value="${esc(a.tag)}">
         <select data-k="cond">${['TRUE', 'FALSE', '>', '<', '>=', '<=', '=', '<>'].map(c => `<option ${a.cond === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
-        <input data-k="val" value="${esc(a.val)}"><input data-k="msg" value="${esc(a.msg)}">
+        <label class="cl"><i>Value</i><input data-k="val" value="${esc(a.val)}"></label><label class="cl"><i>Delay (s)</i><input data-k="delay" type="number" min="0" step="any" value="${esc(a.delay || 0)}" title="The condition must last this many seconds"></label><label class="cl"><i>Deadband</i><input data-k="db" type="number" min="0" step="any" value="${esc(a.db || 0)}" title="How far the value must come back past the limit before the alarm clears"></label><input data-k="msg" value="${esc(a.msg)}">
         <select data-k="pri">${['High', 'Medium', 'Low'].map(c => `<option ${a.pri === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
         <button data-del="${i}">✕</button></div>`).join('');
     $$('#almCfg [data-k]').forEach(inp => inp.oninput = inp.onchange = () => { S.alarmsDraft[+inp.closest('.cfgrow').dataset.i][inp.dataset.k] = inp.value; });
@@ -888,7 +973,6 @@ function renderEvents() {
 
 // ---------- trend ----------
 function sample(snap) {
-  if (S.trendPaused) return;
   const h = S.hist; const t = snap.t;
   if (t - S.lastSample < 95) return;
   S.lastSample = t;
@@ -898,22 +982,6 @@ function sample(snap) {
   for (const K in h.v) if (h.v[K].length < h.t.length) h.v[K].push(null);
   if (h.t.length > 1200) { h.t.shift(); for (const K in h.v) h.v[K].shift(); }
 }
-function renderPens() {
-  S.pens = JSON.parse(JSON.stringify(S.info.project.pens || []));
-  const save = debounce(() => { S.info.project.pens = S.pens; api('PUT', '/api/pens', { pens: S.pens }); }, 500);
-  const opts = '<datalist id="penDL">' + App.tagNames().map(n => `<option value="${esc(n)}">`).join('') +
-    (S.info.tags.filter(t => t.kind === 'FB' && t.type === 'PID').map(t => ['Y', 'P', 'I', 'D', 'E'].map(m => `<option value="${esc(t.name)}.${m}">`).join('')).join('')) + '</datalist>';
-  const draw = () => {
-    $('#penList').innerHTML = opts + S.pens.map((p, i) => `<div class="pen" data-i="${i}"><span class="sw" style="background:${PEN_COLORS[i]}"></span>
-      <input list="penDL" data-k="tag" value="${esc(p.tag)}"><input type="number" step="any" data-k="min" value="${p.min}" title="scale min"><input type="number" step="any" data-k="max" value="${p.max}" title="scale max">
-      <span class="small" data-pv="${i}">—</span><button data-del="${i}">✕</button></div>`).join('');
-    $$('#penList [data-k]').forEach(inp => inp.oninput = () => { const p = S.pens[+inp.closest('.pen').dataset.i]; p[inp.dataset.k] = inp.dataset.k === 'tag' ? inp.value : parseFloat(inp.value); save(); });
-    $$('#penList [data-del]').forEach(b => b.onclick = () => { S.pens.splice(+b.dataset.del, 1); save(); draw(); });
-  };
-  draw();
-  $('#penAddBtn').onclick = () => { if (S.pens.length >= 6) return toast('Maximum 6 pens'); S.pens.push({ tag: '', min: 0, max: 100 }); save(); draw(); };
-}
-$('#trPause').onclick = e => { S.trendPaused = !S.trendPaused; e.target.textContent = S.trendPaused ? 'Resume' : 'Pause'; };
 function drawTrend(cv, pens, winS, opts = {}) {
   const dpr = Math.min(devicePixelRatio || 1, 2), W = cv.clientWidth, H = cv.clientHeight;
   if (!W || !H) return;
@@ -921,7 +989,7 @@ function drawTrend(cv, pens, winS, opts = {}) {
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
   const h = S.hist, n = h.t.length; if (!n) return;
-  const tEnd = S.trendPaused ? h.t[n - 1] : Math.max(h.t[n - 1], Date.now() - 150), t0 = tEnd - winS * 1000;
+  const tEnd = Math.max(h.t[n - 1], Date.now() - 150), t0 = tEnd - winS * 1000;
   const L = opts.compact ? 4 : 8, R = W - (opts.compact ? 4 : 8), T = 6, B = H - (opts.compact ? 4 : 18);
   const tc = S.trendCol || { grid: '#e4e7eb', text: '#8b949e' };
   g.strokeStyle = opts.light ? '#c9ced3' : opts.dark ? '#20262b' : tc.grid; g.lineWidth = 1; g.font = '11px "JetBrains Mono", monospace'; g.fillStyle = opts.light ? '#69727a' : opts.dark ? '#5f6870' : tc.text;
@@ -940,11 +1008,6 @@ function drawTrend(cv, pens, winS, opts = {}) {
     g.stroke();
   });
 }
-function updateTrendTab() {
-  drawTrend($('#trend'), S.pens, +$('#trWin').value);
-  S.pens.forEach((p, i) => { const el = document.querySelector(`[data-pv="${i}"]`); if (el) el.textContent = fmt(App.val(p.tag)); });
-}
-
 // ---------- tags ----------
 function buildTags() {
   const f = $('#tagFilter').value.trim().toUpperCase();
@@ -959,10 +1022,10 @@ function buildTags() {
       if (t.kind === 'FB') {
         const def = S.meta.fbTypes[t.type];
         const mem = [...Object.keys(def.in), ...Object.keys(def.out)];
-        h += `<tr><td class="nm">${esc(t.name)}<i class="tym">${t.type}</i><div class="ds">${esc(t.desc)}</div></td><td>${t.type}</td><td colspan="2" class="small">` +
+        h += `<tr><td class="nm"><a data-xref="${esc(t.name)}" title="Where is it used?">${esc(t.name)}</a><i class="tym">${t.type}</i><div class="ds">${esc(t.desc)}</div></td><td>${t.type}</td><td colspan="2" class="small">` +
           mem.map(m => `<span style="display:inline-block;margin:0 10px 2px 0">${m}=<span class="val" data-fb="${esc(t.name)}.${m}" data-in="${m in def.in ? 1 : 0}">—</span></span>`).join('') + '</td></tr>';
       } else {
-        h += `<tr data-k="${t.key}"><td class="nm">${esc(t.name)}<i class="tym">${t.type}</i><div class="ds">${esc(t.desc)}</div></td><td>${t.type}</td><td class="val" data-v="${t.key}">—</td>
+        h += `<tr data-k="${t.key}"><td class="nm"><a data-xref="${esc(t.name)}" title="Where is it used?">${esc(t.name)}</a><i class="tym">${t.type}</i><div class="ds">${esc(t.desc)}</div></td><td>${t.type}</td><td class="val" data-v="${t.key}">—</td>
           <td>${t.kind === 'SYS' ? '' : `<button class="fbtn" data-f="${t.key}">F</button>`}</td></tr>`;
       }
     }
@@ -971,6 +1034,7 @@ function buildTags() {
   S.tagVerShown = S.info.tagVer;
   $$('#tagTable [data-v]').forEach(el => el.onclick = () => editVal(el, el.dataset.v));
   $$('#tagTable [data-fb]').forEach(el => { if (el.dataset.in === '1') el.onclick = () => editVal(el, el.dataset.fb); });
+  $$('#tagTable [data-xref]').forEach(a => a.onclick = () => EDT.find(a.dataset.xref));
   $$('#tagTable [data-f]').forEach(b => b.onclick = () => {
     const K = b.dataset.f, forced = K in S.snap.forces;
     api('POST', '/api/force', { tag: K, value: forced ? null : S.snap.tags[K] });
@@ -984,12 +1048,16 @@ function editVal(el, name) {
   const forced = S.snap.forces && name in S.snap.forces;
   const doWrite = v => forced ? api('POST', '/api/force', { tag: name, value: v }) : App.write(name, v);
   if (typeof cur === 'boolean') return doWrite(!cur);
-  const inp = document.createElement('input');
-  inp.type = 'number'; inp.step = 'any'; inp.value = cur; inp.style.width = '110px';
-  el.textContent = ''; el.appendChild(inp); inp.focus(); inp.select();
+  const en = meta && enumOf(meta.type), txt = typeof cur === 'string';
+  const inp = document.createElement(en ? 'select' : 'input');
+  if (en) inp.innerHTML = Object.entries(en).map(([k, v]) => `<option value="${v}">${esc(k)}</option>`).join('');
+  else { inp.type = txt ? 'text' : 'number'; inp.step = 'any'; }
+  inp.value = cur; inp.style.width = '110px';
+  el.textContent = ''; el.appendChild(inp); inp.focus(); if (inp.select) inp.select();
   el._editing = true;
-  const done = ok => { if (ok && inp.value !== '') doWrite(parseFloat(inp.value)); el._editing = false; };
-  inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = ''; inp.blur(); } };
+  const done = ok => { if (ok && (txt || inp.value !== '') && inp.value !== String(cur)) doWrite(txt ? inp.value : parseFloat(inp.value)); el._editing = false; };
+  if (en) inp.onchange = () => inp.blur();
+  inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = cur; inp.blur(); } };
   inp.onblur = () => done(true);
 }
 function updateTags() {
@@ -1033,9 +1101,10 @@ async function doRefresh(resetEditor) {
       if (scenChanged || resetEditor) S.cur = S.units.pous[0] ? S.units.pous[0].id : 'globals';
       S.editorDirty = isDirty();
       renderProgram();
+      if (scenChanged) EDT.reset(); else EDT.push();
     } else { S.editorDirty = isDirty(); renderTypeList(); }
     HMI.setTheme(S.info.project.hmiTheme || 'hp');
-    if (scenChanged) { S.hist = { t: [], v: {} }; S.ioDirty = false; buildPlantControls(); HMI.load(S.info.project.hmi); }
+    if (scenChanged) { S.hist = { t: [], v: {} }; TREND.reset(); S.ioDirty = false; buildPlantControls(); HMI.load(S.info.project.hmi); }
     else {
       HMI.load(S.info.project.hmi, true);
       if (S.info.scen === 'sandbox' && S.plantKey !== JSON.stringify(S.info.plant.actions)) buildPlantControls();

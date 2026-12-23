@@ -104,7 +104,7 @@ function measure(units) {
       }
   };
   collectDecl(units.globals);
-  for (const p of units.pous || []) {
+  for (const p of (units.aois || []).concat(units.pous || [])) {
     if (p.lang === 'LD') {
       for (const r of p.rungs || []) {
         rungs++;

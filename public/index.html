@@ -54,6 +54,9 @@
         <button id="dlBtn" data-min="engineer" class="primary" title="Compile and load into the PLC, keeping variable values">⬇ Download</button>
         <button id="coldBtn" data-min="engineer" title="Download and reset all variables to their initial values">Cold</button>
         <button id="chkBtn" data-min="engineer">Check</button>
+        <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>↶</button>
+        <button id="redoBtn" title="Redo (Ctrl+Y)" aria-label="Redo" disabled>↷</button>
+        <button id="findBtn" title="Find where a tag is used (Ctrl+Shift+F)">Find</button>
         <button id="revertBtn" data-min="engineer" title="Discard edits and show the program that is in the PLC">Revert</button>
         <button id="exampleBtn" data-min="engineer">Example</button>
         <span id="progStat" class="muted small"></span>
@@ -65,6 +68,7 @@
         <div id="gutter"></div>
         <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea>
       </div>
+      <details class="card declbox" id="declBox" hidden><summary id="declSum">Program tags</summary><textarea id="declCode" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" placeholder="VAR&#10;  Step : INT;&#10;END_VAR"></textarea></details>
       <div id="ldEditor" class="ld" hidden></div>
       <details class="card" open>
         <summary>Tags <span class="muted small">— tap a name to insert it into the code or the selected ladder instruction</span></summary>
@@ -130,25 +134,32 @@
     <section id="tab-alarms" class="tab">
       <div class="card">
         <div class="row between"><h3>Active alarms</h3><button id="ackAllBtn" data-min="operator">Acknowledge all</button></div>
-        <div id="almList"></div>
+        <div id="almList"></div><div id="almShelf"></div>
       </div>
       <details class="card">
         <summary>Alarm configuration</summary>
         <div id="almCfg"></div>
         <div class="row"><button id="almAddBtn" data-min="engineer">＋ Alarm</button><button id="almSaveBtn" data-min="engineer" class="primary">Save alarms</button></div>
       </details>
-      <div class="card"><h3>Event log</h3><div id="evList" class="small"></div></div>
+      <div class="card">
+        <div class="row between"><h3>Alarm history</h3><span class="row"><button id="ahCsv">CSV</button><button id="ahClear" data-min="engineer">Clear</button></span></div>
+        <div class="row"><input id="ahQ" class="grow" placeholder="Search message, tag or user" autocomplete="off"><label class="small"><input type="checkbox" id="ahAll"> All machines</label></div>
+        <div id="ahList" class="small"></div>
+      </div>
+      <details class="card"><summary>Event log <span class="muted small">— PLC, forces, simulation and faults since the last restart</span></summary><div id="evList" class="small"></div></details>
     </section>
 
     <!-- TREND -->
     <section id="tab-trend" class="tab">
       <div class="toolbar">
-        <select id="trWin"><option value="30">30 s</option><option value="60" selected>60 s</option><option value="120">120 s</option></select>
-        <button id="trPause">Pause</button>
-        <span class="muted small">Up to 6 pens. Each pen has its own scale.</span>
+        <select id="trWin" aria-label="Time span"><option value="30">30 s</option><option value="60" selected>1 min</option><option value="120">2 min</option><option value="600">10 min</option><option value="1800">30 min</option><option value="3600">1 hour</option><option value="7200">2 hours</option><option value="14400">4 hours</option><option value="28800">8 hours</option></select>
+        <button id="trBack" title="Back in time" aria-label="Back in time">◀</button><button id="trPause">Pause</button><button id="trFwd" title="Forward in time" aria-label="Forward in time">▶</button>
+        <button id="trCur" title="Two measuring lines">Cursors</button><button id="trCsv" title="Save what is on screen as a spreadsheet file">CSV</button>
+        <span id="trInfo" class="muted small"></span>
       </div>
       <canvas id="trend"></canvas>
-      <div class="card"><div id="penList"></div><button id="penAddBtn" data-min="operator">＋ Pen</button></div>
+      <div id="trRead" class="card" hidden></div>
+      <div class="card"><div id="penList"></div><div class="row"><button id="penAddBtn" data-min="operator">＋ Pen</button><button id="penAutoBtn" data-min="operator" title="Fit every pen's scale to what is on screen">Auto scale</button></div><p class="muted small">Up to 6 pens, each with its own scale. Drag the chart to scroll back. I/O and pens are recorded once a second for 8 hours, until the server restarts or you open another machine.</p></div>
     </section>
 
     <!-- TAGS -->
@@ -194,6 +205,8 @@
 <div id="modal" hidden><div class="mbox"><div id="mbody"></div></div></div>
 <div id="toast" hidden></div>
 
+<footer id="statusbar"><span class="sb-mode"><i class="lamp" id="lmRun"></i><b id="sbMode">—</b></span><span class="sb-l"><i class="lamp" id="lmOk"></i>OK</span><span class="sb-l"><i class="lamp" id="lmIo"></i>I/O</span><span class="sb-l"><i class="lamp" id="lmForce"></i><span id="sbForce">No forces</span></span><button class="sb-l sb-min" id="sbMinor" hidden><i class="lamp a blink"></i><span>Minor fault</span></button><span id="sbScan" class="sb-t"></span><span class="grow"></span><span id="sbWs" class="sb-t"></span><span id="sbVer" class="sb-t"></span></footer>
+
 <script src="js/gl.js"></script>
 <script src="js/scenes3d.js"></script>
 <script src="js/scenes2d.js"></script>
@@ -202,10 +215,11 @@
 <script src="js/ld.js"></script>
 <script src="js/sandbox.js"></script>
 <script src="js/app.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/trend.js"></script>
 <script src="js/net.js"></script>
 <script src="js/organizer.js"></script>
 <script src="js/modes.js"></script>
 <script src="js/mobile.js"></script>
-<footer id="statusbar"><span class="sb-mode"><i class="lamp" id="lmRun"></i><b id="sbMode">—</b></span><span class="sb-l"><i class="lamp" id="lmOk"></i>OK</span><span class="sb-l"><i class="lamp" id="lmIo"></i>I/O</span><span class="sb-l"><i class="lamp" id="lmForce"></i><span id="sbForce">No forces</span></span><span id="sbScan" class="sb-t"></span><span class="grow"></span><span id="sbWs" class="sb-t"></span><span id="sbVer" class="sb-t"></span></footer>
 </body>
 </html>

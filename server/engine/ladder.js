@@ -14,7 +14,7 @@
  *          ST a = one ST statement executed while the rung is true
  */
 const INPUTS = ['NO', 'NC', 'P', 'N', 'ONS', 'CMP'];
-const OUTPUTS = ['COIL', 'NCOIL', 'SET', 'RST', 'TON', 'TOF', 'TP', 'CTU', 'CTD', 'RES', 'MOV', 'ADD', 'SUB', 'MUL', 'DIV', 'BSL', 'BSR', 'ST'];
+const OUTPUTS = ['COIL', 'NCOIL', 'SET', 'RST', 'TON', 'TOF', 'TP', 'RTO', 'CTU', 'CTD', 'RES', 'MOV', 'ADD', 'SUB', 'MUL', 'DIV', 'BSL', 'BSR', 'ST', 'AOI'];
 const CMP_OPS = ['=', '<>', '>', '>=', '<', '<='];
 
 class LdError extends Error { constructor(rung, msg) { super(msg); this.rung = rung; } }
@@ -77,7 +77,7 @@ function toST(pou, uidx) {
         case 'NCOIL': out.push(`${operand(o.a, r, 'Coil tag')} := NOT ${R};`); break;
         case 'SET': out.push(`IF ${R} THEN ${operand(o.a, r, 'Set coil tag')} := TRUE; END_IF;`); break;
         case 'RST': out.push(`IF ${R} THEN ${operand(o.a, r, 'Reset coil tag')} := FALSE; END_IF;`); break;
-        case 'TON': case 'TOF': case 'TP':
+        case 'TON': case 'TOF': case 'TP': case 'RTO':
           out.push(`${operand(o.a, r, 'Timer instance')}(IN := ${R}, PT := ${operand(o.b || 'T#1s', r, 'Timer preset')});`); break;
         case 'CTU': out.push(`${operand(o.a, r, 'Counter instance')}(CU := ${R}, PV := ${operand(o.b || '10', r, 'Counter preset')});`); break;
         case 'CTD': out.push(`${operand(o.a, r, 'Counter instance')}(CD := ${R}, PV := ${operand(o.b || '10', r, 'Counter preset')});`); break;
@@ -92,6 +92,11 @@ function toST(pou, uidx) {
           decl.push(`${n} : R_TRIG;`);
           out.push(`${n}(CLK := ${R});`);
           out.push(`IF ${n}.Q THEN ${o.t}(${operand(o.a, r, 'Shift array')}, ${operand(o.b, r, 'Shift-in value')}); END_IF;`); break;
+        }
+        case 'AOI': {      // a = instance, b = instruction name, args = { parameter: operand }
+          const inst = operand(o.a, r, `${o.b || 'Add-On Instruction'} instance`);
+          const args = Object.entries(o.args || {}).filter(([, v]) => String(v).trim()).map(([k, v]) => `${operand(k, r, 'Parameter')} := ${operand(v, r, k)}`);
+          out.push(`IF ${R} THEN ${inst}(${args.join(', ')}); ELSE ${inst}.EnableIn := FALSE; ${inst}.EnableOut := FALSE; END_IF;`); break;
         }
         case 'ST': out.push(`IF ${R} THEN ${operand(o.a, r, 'ST statement').replace(/;?\s*$/, ';')} END_IF;`.replace(/;;/g, ';')); break;
         default: throw new LdError(r, `'${o.t}' can't be used as an output`);

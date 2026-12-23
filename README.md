@@ -19,12 +19,13 @@ Progress is kept per user in `/data/progress.json`.
 
 | | |
 |---|---|
-| **Soft PLC** | **Structured Text** and **Ladder Diagram** programs in one project (Data types → Globals → ordered programs). **UDTs** (`TYPE … STRUCT`), `ARRAY[..] OF` (including arrays of UDTs), member/index/bit access, **shift registers** (`BSL`/`BSR` on any array, `SHL`/`SHR`/`ROL`/`ROR`), bitwise logic. Compiler: `IF/ELSIF/CASE/FOR/WHILE/REPEAT`, BOOL/INT/DINT/REAL/TIME. Function blocks `TON TOF TP CTU CTD CTUD R_TRIG F_TRIG SR RS PID`. Warm/cold download, RUN/STOP/FAULT, watchdog, configurable cycle time, line-numbered compile errors. |
+| **Soft PLC** | **Structured Text** and **Ladder Diagram** programs in one project (Data types → Globals → ordered programs). **UDTs** (`TYPE … STRUCT`), `ARRAY[..] OF` (including arrays of UDTs), member/index/bit access, **shift registers** (`BSL`/`BSR` on any array, `SHL`/`SHR`/`ROL`/`ROR`), bitwise logic. **Add-On Instructions** in ST or ladder, with input, output, InOut and local tags. Controller and **program tags** (`Program:Main.Step`). Compiler: `IF/ELSIF/CASE/FOR/WHILE/REPEAT`, named CASE steps, BOOL/SINT/INT/DINT/REAL/TIME/STRING, `16#FF`, `**`. Logix-style behaviour: integers wrap with a **minor fault** (type 4 code 4) and `S:V`, divide by zero is a minor fault, a bad array index is a **major fault** (type 4 code 20). `.PRE .ACC .DN .TT .EN` work next to the IEC names. Function blocks `TON TOF RTO TP CTU CTD CTUD R_TRIG F_TRIG SR RS PID`. Warm/cold download, RUN/STOP/FAULT, watchdog, configurable cycle time, line-numbered compile errors. |
+| **Editor tools** | Undo and redo across the whole project, find and cross-reference (programs, AOIs, HMI, alarms, trends) with a warning when a tag is written in several places. |
 | **PID** | Ideal-form PID FB with anti-windup, derivative-on-measurement, bumpless auto/manual, reverse acting and P/I/D term outputs. Comes with an HMI **PID faceplate** for live tuning and a tuning guide (step test, lambda, Ziegler–Nichols). |
 | **Flexible sensors** | The I/O tab builds the sensor list from the plant's physical measurements. Analog transmitters (engineering units, **4–20 mA** or **raw 0–27648**, range, noise), switches (SP, hysteresis, NO/NC), discrete contacts (limit switches, valve ZSO/ZSC), and position sensors placed anywhere along a line. |
 | **Fault injection** | Per sensor: stuck, drift, noisy, fail low/high, wire break. Per actuator: stuck on/off. Plus process faults for each plant (lost supply, glove breach, contamination…). Hidden faults are used by troubleshooting work orders, where fault injection is locked. |
 | **HMI builder** | Drag-and-drop editor on an 800×480 canvas: buttons, switches, lamps, values, setpoints, bars, motors, valves, PID faceplates, mini-trends, alarm banner. Two screen styles: **ISA-101 high-performance** (gray, colour only for abnormal states, as used in real plants) or **dark control room**. Full-screen mode for a tablet. |
-| **SCADA** | Alarms (priorities, ack, return-to-normal), event log, 6-pen trend with per-pen scaling, tag browser with write and **force**. |
+| **SCADA** | Alarms (priorities, delay, deadband, ack, shelving, return-to-normal) with a saved, searchable history. 6-pen trend, live at 10 Hz or up to 8 hours of 1 s history, with scroll-back, cursors and CSV export. Event log, tag browser with write and **force**. |
 | **3D / 2D plant views** | Custom WebGL renderer with no external libraries, so it works offline. Orbit, pinch-zoom and pan, with live labels. |
 | **Phone & tablet** | On a phone: bottom navigation, instruction and dialog sheets, finger-sized controls, swipeable rungs. On any touch device: PLC symbol keys and tag completion above the on-screen keyboard. The full-screen HMI turns sideways to fill a phone held upright. |
 
@@ -139,6 +140,7 @@ server/
   index.js            HTTP API, Server-Sent Events, persistence, scan loop
   modbus.js           Modbus TCP server (FC 1,2,3,4,5,6,15,16)
   store.js            safe file writes, .bak backups, recovery from damaged files
+  history.js          8 h of 1 s trend data; alarmlog.js = saved alarm history
   auth.js             users, sessions, roles, login throttling, first-run setup (auth-cli.js = recovery)
   access.js           external-access settings: proxy trust, hosts, cookies, Modbus exposure
   engine/compiler.js  Structured Text → closures; UDTs, arrays, function blocks incl. PID
@@ -153,6 +155,8 @@ public/
   js/ld.js            ladder editor + live power flow
   index.html, css/app.css
   js/app.js           engineering station (editor, I/O, alarms, trend, tags)
+  js/editor.js        undo/redo, find & cross-reference, Add-On Instructions
+  js/trend.js         trend tab: history, cursors, CSV
   js/modes.js         home screen (courses, difficulty), mission panel, build tab
   js/organizer.js     controller organizer tree + status bar
   js/net.js           network & rack builder with Verify, live status, unplug / power off
