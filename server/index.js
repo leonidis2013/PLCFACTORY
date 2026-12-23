@@ -14,6 +14,7 @@ const modbus = require('./modbus');
 const { Auth, ROLES } = require('./auth');
 const { Access } = require('./access');
 const { Workspaces, kindOf } = require('./workspaces');
+const store = require('./store');
 const pkg = require('../package.json');
 
 const PORT = +process.env.PORT || 8080;
@@ -23,19 +24,20 @@ const PUB = path.join(__dirname, '..', 'public');
 const log = m => console.log(new Date().toISOString(), m);
 
 fs.mkdirSync(path.join(DATA, 'projects'), { recursive: true });
-const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const settingsFile = path.join(DATA, 'settings.json');
-const settings = Object.assign({ scen: 'tank', scanMs: 50 }, readJson(settingsFile, {}));
+const settings = Object.assign({ scen: 'tank', scanMs: 50 }, store.readJson(settingsFile, log).data);
 const wsm = new Workspaces(DATA, plants, log);
 let saveT = null;
+/** write the current project, including the values of its RETAIN variables */
+function saveProject() { rt.project.retain = rt.retained(); wsm.save(rt.project); }
 function writeSettings() {
-  try { fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 1)); } catch (e) { log('Could not save settings: ' + e.message); }
+  try { store.writeJson(settingsFile, settings); } catch (e) { log('Could not save settings: ' + e.message); }
 }
 function save() {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
     try {
-      wsm.save(rt.project);
+      saveProject();
       Object.assign(settings, { ws: rt.project.ws, scanMs: rt.scanMs });
       writeSettings();
     } catch (e) { log('Save failed: ' + e.message); }
@@ -52,7 +54,7 @@ rt.scanMs = settings.scanMs;
 }
 function switchTo(ws, user) {
   if (!wsm.valid(ws)) return { ok: false, msg: 'Unknown workspace' };
-  try { wsm.save(rt.project); } catch (e) { log('Save failed: ' + e.message); }
+  try { saveProject(); } catch (e) { log('Save failed: ' + e.message); }
   const r = rt.load(wsm.load(ws, user));
   if (r.ok) rt.setMode('RUN');          // like a PLC powering up with its key switch in RUN
   save();
@@ -89,6 +91,8 @@ function startLoop() {
   }, rt.scanMs);
 }
 startLoop();
+// RETAIN variables: write them out when they have changed (at most every 5 s), and on a normal stop
+setInterval(() => { if (JSON.stringify(rt.retained()) !== JSON.stringify(rt.project.retain)) save(); }, 5000);
 
 // ---------- Modbus ----------
 let mb = null;
@@ -109,7 +113,10 @@ setInterval(() => {
   const msg = `data: ${JSON.stringify(snap)}\n\n`;
   for (const res of clients) res.write(msg);
 }, 50);
-setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 15000);
+/** close streams whose sign-in has ended (signed out, user deleted, password changed, session expired) */
+function sweepClients() { for (const res of clients) if (!auth.sessionValid(res.req)) { clients.delete(res); res.end(); } }
+auth.onSessionsEnded = sweepClients;
+setInterval(() => { sweepClients(); for (const res of clients) res.write(': ping\n\n'); }, 15000);
 
 // ---------- helpers ----------
 const cleanUnits = b => canonUnits(b);
@@ -135,7 +142,7 @@ function projectInfo() {
     version: pkg.version,
     scen: rt.project.scen,
     ws: rt.project.ws, kind: kindOf(rt.project.ws), wsName: wsTitle(), tabs: wsm.lessonTabs(rt.project.ws),
-    project: Object.assign({}, rt.project, { challenge: undefined }),
+    project: Object.assign({}, rt.project, { challenge: undefined, retain: undefined }),
     loaded: rt.loaded,
     net: rt.net && rt.net.active ? { assign: rt.net.assign, bad: rt.net.bad, why: rt.net.why } : null,
     types: rt.typeList(),
@@ -163,7 +170,7 @@ const PERM = {
   'POST /api/challenge/replace': 'engineer', 'POST /api/challenge/loto': 'engineer', 'POST /api/challenge/submit': 'engineer', 'POST /api/progress/reset': 'engineer', 'POST /api/reset-project': 'engineer', 'POST /api/import': 'engineer', 'GET /api/export': 'engineer',
   'GET /api/users': 'admin', 'GET /api/settings': 'admin', 'PUT /api/settings': 'admin', 'POST /api/users': 'admin', 'POST /api/users/delete': 'admin',
 };
-const PUBLIC = new Set(['/login.html', '/js/login.js', '/setup.html', '/js/setup.js', '/js/theme.js', '/css/app.css', '/healthz', '/api/login', '/api/setup']);
+const PUBLIC = new Set(['/login.html', '/js/login.js', '/setup.html', '/js/setup.js', '/js/theme.js', '/css/app.css', '/css/mobile.css', '/healthz', '/api/login', '/api/setup']);
 function secHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -188,7 +195,7 @@ const routes = {
   'POST /api/download': b => {
     if (pcOffline()) return { ok: false, errors: [{ unit: '', line: 0, msg: PC_MSG }], msg: PC_MSG };
     if (inChallenge() && rt.plc === 'RUN' && b.cold) return { ok: false, line: 0, online: true, msg: 'A full (cold) download needs the PLC in STOP (program mode). In a live plant that stops production — STOP the PLC first if you really need it.' };
-    const r = rt.download(cleanUnits(b), b.cold ? false : true, false, { online: inChallenge() && rt.plc === 'RUN' });
+    const r = rt.download(cleanUnits(b), b.cold ? false : true, false, { online: inChallenge() && rt.plc === 'RUN', cold: !!b.cold });
     if (r.ok && inChallenge() && rt.plc === 'RUN') rt.log('PLC', 'Online edit accepted');
     if (r.ok) { rt.log('PLC', b.cold ? 'Program downloaded (cold start: memory reset)' : 'Program downloaded (warm: values kept)'); delete rt.project.draft; save(); }
     return r;
@@ -383,7 +390,7 @@ const server = http.createServer(async (req, res) => {
     if (key === 'GET /api/setup') return send(res, 200, auth.setupInfo(req));
     if (key === 'POST /api/setup') { const r = auth.setup(req, res, await body(req)); return send(res, r.status, r.body); }
     if (auth.setupMode) {
-      if (['/setup.html', '/js/setup.js', '/js/theme.js', '/css/app.css', '/healthz'].includes(url.pathname)) { /* serve below */ }
+      if (['/setup.html', '/js/setup.js', '/js/theme.js', '/css/app.css', '/css/mobile.css', '/healthz'].includes(url.pathname)) { /* serve below */ }
       else if (url.pathname.startsWith('/api/')) return send(res, 503, { ok: false, setup: true, msg: 'First-run setup is not finished' });
       else { res.writeHead(302, { Location: '/setup.html' }); return res.end(); }
     } else if (url.pathname === '/setup.html') { res.writeHead(302, { Location: '/' }); return res.end(); }
@@ -412,7 +419,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (key === 'GET /api/export') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="plcfactory-${rt.project.ws}.json"` });
-      return res.end(JSON.stringify(Object.assign({}, rt.project, { challenge: undefined }), null, 1));
+      return res.end(JSON.stringify(Object.assign({}, rt.project, { challenge: undefined, retain: undefined }), null, 1));
     }
     if (key === 'GET /healthz') return send(res, 200, { ok: true });
     if (routes[key]) {
@@ -436,6 +443,6 @@ const server = http.createServer(async (req, res) => {
 });
 server.listen(PORT, () => log(`PLCFACTORY ${pkg.version} on http://0.0.0.0:${PORT}  (data: ${DATA})`));
 
-const shutdown = () => { try { wsm.save(rt.project); } catch {} process.exit(0); };
+const shutdown = () => { try { saveProject(); Object.assign(settings, { ws: rt.project.ws, scanMs: rt.scanMs }); writeSettings(); } catch {} process.exit(0); };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

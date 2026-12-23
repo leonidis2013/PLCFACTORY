@@ -63,6 +63,10 @@ function validList(s) {
   return null;
 }
 
+// Cloudflare's published edge addresses (cloudflare.com/ips): only these may tell us the visitor with CF-Connecting-IP
+const CF4 = '173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22';
+const isCloudflare = ip => inList(ip, CF4) || /^(2400:cb00|2606:4700|2803:f800|2405:b500|2405:8100|2a06:98c[0-7]|2c0f:f248):/.test(ip);
+
 class Access {
   constructor(saved, onSave) {
     this.saved = Object.assign({}, DEFAULTS, saved || {});
@@ -106,10 +110,15 @@ class Access {
   proxyTrusted(req) { return !!this.cfg.trustProxy && inList(this.peer(req), this.cfg.trustedProxies); }
   clientIp(req) {
     if (this.proxyTrusted(req)) {
-      const cf = req.headers['cf-connecting-ip'];
-      if (cf) return norm(cf);
-      const xff = req.headers['x-forwarded-for'];
-      if (xff) { const hops = String(xff).split(',').map(norm).filter(Boolean); if (hops.length) return hops[0]; }
+      // Each proxy adds the address it saw to the END of X-Forwarded-For; anything before that was typed by the visitor.
+      // So read from the right, past our own proxies: the first other address is the real one.
+      const hops = String(req.headers['x-forwarded-for'] || '').split(',').map(norm).filter(h => net.isIP(h));
+      if (hops.length) {
+        let i = hops.length - 1;
+        while (i > 0 && inList(hops[i], this.cfg.trustedProxies)) i--;
+        const cf = norm(req.headers['cf-connecting-ip']);
+        return net.isIP(cf) && isCloudflare(hops[i]) ? cf : hops[i];
+      }
       if (req.headers['x-real-ip']) return norm(req.headers['x-real-ip']);
     }
     return this.peer(req);

@@ -19,6 +19,7 @@ const ANALOG_FAULTS = ['none', 'stuck', 'drift', 'noisy', 'fail_low', 'fail_high
 const DISCRETE_FAULTS = ['none', 'stuck_off', 'stuck_on', 'wire_break'];
 const ACT_FAULTS = ['none', 'stuck_off', 'stuck_on'];
 
+const WATCHDOG = 200;      // ms per scan
 const HIST_MAX = 1200;     // 120 s at 10 Hz
 const HIST_EVERY = 100;    // ms
 
@@ -234,6 +235,8 @@ class Runtime {
     // a download passes through program mode: outputs drop, and the new program drives the ones it uses.
     // (Without this, an output the new program never writes keeps its old value and looks "alive".)
     for (const K in tags) if ((tags[K].kind === 'DO' || tags[K].kind === 'AO') && this.tags[K]) tags[K].v = tags[K].kind === 'DO' ? false : 0;
+    // first good program after this project was loaded: put the RETAIN values back (not after a cold download)
+    if (this.tagsOf !== this.project) { this.tagsOf = this.project; if (!opts.cold) restoreRetained(this.project.retain, tags); }
     this.tags = tags;
     this.types = res.types;
     this.program = res.fn;
@@ -244,6 +247,14 @@ class Runtime {
     delete this.project.src;
     this.tagVer++;
     return { ok: true, vars: res.declared.length };
+  }
+
+  /** current values of the variables declared in VAR RETAIN / PERSISTENT blocks: { NAME: { t: type, v: value } } */
+  retained() {
+    if (this.tagsOf !== this.project) return this.project.retain;      // its program never compiled: keep what was saved
+    let out;
+    for (const K in this.tags) { const t = this.tags[K]; if (t.retain) (out = out || {})[K] = { t: t.type, v: JSON.parse(JSON.stringify(t.v)) }; }
+    return out;
   }
 
   // Flatten every variable into elementary "leaves" (Motor1.Run, Track[2].Bad …) for tags/HMI/alarms/trend/Modbus
@@ -376,10 +387,11 @@ class Runtime {
     if (this.plc === 'RUN' && this.program) {
       C.RT.dt = dt;
       const t0 = process.hrtime.bigint();
+      C.RT.until = Date.now() + WATCHDOG;
       try { this.program(); }
       catch (e) { this.faultPlc(e instanceof C.RtError ? e.message : 'Runtime error: ' + (e.message || e)); }
       this.scanTime = Number(process.hrtime.bigint() - t0) / 1e6;
-      if (this.scanTime > 200) this.faultPlc(`Watchdog: scan took ${this.scanTime.toFixed(0)} ms (limit 200 ms)`);
+      if (this.scanTime > WATCHDOG && this.plc !== 'FAULT') this.faultPlc(`Watchdog: scan took ${this.scanTime.toFixed(0)} ms (limit ${WATCHDOG} ms)`);
       this.firstScan = false;
       this.scanCount++;
       this.io.SCANCOUNT.v = this.scanCount;
@@ -525,6 +537,14 @@ class Runtime {
   }
 }
 
+function restoreRetained(saved, tags) {
+  if (!saved || typeof saved !== 'object') return;
+  for (const K of Object.keys(saved)) {
+    const n = tags[K], o = saved[K];
+    if (!n || !n.retain || !o || o.t !== n.type || o.v === undefined || o.v === null) continue;     // renamed, removed or another type: starts fresh
+    if (n.kind === 'FB') { if (typeof o.v === 'object') Object.assign(n.fb, o.v); } else n.v = merge(n.t, n.v, o.v);
+  }
+}
 function normKey(name) { return String(name).replace(/\s+/g, '').toUpperCase(); }
 function merge(t, nv, ov) {
   if (ov === undefined || ov === null) return nv;

@@ -6,6 +6,7 @@
 const { Runtime } = require('./runtime');
 
 class Fail extends Error {}
+const TEST_MS = 8000, GRADE_MS = 15000;      // real time allowed per test and per check: grading pauses the live PLC
 
 function seeded(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
@@ -15,15 +16,18 @@ class Harness {
     this.rt = new Runtime(plants);
     this.rt.log = () => {};
     const p = JSON.parse(JSON.stringify(project));
+    delete p.retain;          // every test starts from the declared values
     if (hidden) p.challenge = Object.assign({}, p.challenge, { hidden: JSON.parse(JSON.stringify(hidden)), loto: false });
     const r = this.rt.load(p);
     if (!r.ok) throw new Fail(`Your program doesn't compile${r.unit ? ' (' + r.unit + ')' : ''}: ${r.msg}`);
     this.rt.setMode('RUN');
     this.t = 0;
+    this.giveUpAt = Date.now() + TEST_MS;
     this.watchers = [];
   }
   // ---- time ----
   scan() {
+    if (Date.now() > this.giveUpAt) throw new Fail('Your program is too slow to check: each scan takes too long. Look for large or nested loops.');
     this.rt.scan(this.dt * 1000); this.t += this.dt;
     if (this.rt.plc === 'FAULT') throw new Fail('The PLC faulted: ' + this.rt.fault);
     for (const w of this.watchers) w();
@@ -61,11 +65,12 @@ class Harness {
 /** objectives: [{ id, text, test(h) → true | string }] */
 function grade(plants, project, objectives, opts = {}) {
   const results = [];
-  const rnd = Math.random;
+  const rnd = Math.random, stopAt = Date.now() + GRADE_MS;
   try {
     for (const o of objectives) {
       Math.random = seeded(1234 + results.length * 77);
       let pass = false, msg = '';
+      if (Date.now() > stopAt) { results.push({ id: o.id, text: o.text, pass, msg: 'Not checked: the program is too slow' }); continue; }
       try {
         const h = new Harness(plants, project, opts.hidden, opts.scanMs || 50);
         const r = o.test(h);

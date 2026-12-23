@@ -9,6 +9,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const store = require('./store');
 const { normalizeProject } = require('./engine/runtime');
 const { grade } = require('./engine/grader');
 const { evaluate } = require('./engine/quality');
@@ -78,7 +79,7 @@ class Workspaces {
     this.progFile = path.join(dataDir, 'progress.json');
     this.plants = plants;
     this.log = log;
-    try { this.progress = JSON.parse(fs.readFileSync(this.progFile, 'utf8')); } catch { this.progress = {}; }
+    this.progress = store.readJson(this.progFile, log).data || {};
   }
   file(ws) { return path.join(this.dir, ws + '.json'); }
   valid(ws) {
@@ -113,8 +114,7 @@ class Workspaces {
       pous: [opts.lang === 'LD' ? { id: 'main', name: 'Main', lang: 'LD', rungs: [] } : { id: 'main', name: 'Main', lang: 'ST', src: '(* ' + (opts.name || t.name) + ' *)\n' }] }));
   }
   load(ws, user) {
-    let p = null;
-    try { p = JSON.parse(fs.readFileSync(this.file(ws), 'utf8')); } catch {}
+    const p = store.readJson(this.file(ws), this.log).data;
     if (!p) return this.fresh(ws, { lang: user ? this.lang(user) : 'ST' });
     const k = kindOf(ws);
     if (k === 'practice') {
@@ -132,7 +132,7 @@ class Workspaces {
     if (!Array.isArray(p.sensors)) p.sensors = [];
     return normalizeProject(p);
   }
-  save(p) { fs.writeFileSync(this.file(p.ws), JSON.stringify(p, null, 1)); }
+  save(p) { store.writeJson(this.file(p.ws), p); }
 
   // ---------- sandboxes ----------
   sandboxes() {
@@ -153,11 +153,11 @@ class Workspaces {
     this.save(p);
     return ws;
   }
-  deleteSandbox(ws) { if (kindOf(ws) !== 'sandbox') return false; try { fs.unlinkSync(this.file(ws)); return true; } catch { return false; } }
+  deleteSandbox(ws) { if (kindOf(ws) !== 'sandbox') return false; try { store.remove(this.file(ws)); return true; } catch { return false; } }
 
   // ---------- progress ----------
   prog(user) { return (this.progress[user] = this.progress[user] || { lessons: {}, challenges: {} }); }
-  writeProgress() { try { fs.writeFileSync(this.progFile, JSON.stringify(this.progress, null, 1)); } catch (e) { this.log('Could not save progress: ' + e.message); } }
+  writeProgress() { try { store.writeJson(this.progFile, this.progress); } catch (e) { this.log('Could not save progress: ' + e.message); } }
   lang(user) { return (this.progress[user] || {}).lang === 'LD' ? 'LD' : 'ST'; }
   diff(user) { const d = (this.progress[user] || {}).diff; return DIFFS[d] ? d : 'easy'; }
   setDiff(user, d) { if (!DIFFS[d]) return false; this.prog(user).diff = d; this.writeProgress(); return true; }

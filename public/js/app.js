@@ -620,7 +620,7 @@ function tagCatalog() {
 function draftDeclTypes() {
   const out = [], txt = [S.units.globals || ''].concat((S.units.pous || []).filter(p => p.lang !== 'LD').map(p => p.src || '')).join('\n').replace(/\(\*[\s\S]*?\*\)/g, ' ');
   for (const blk of txt.match(/\bVAR(?:_GLOBAL)?\b[\s\S]*?\bEND_VAR\b/gi) || [])
-    for (const part of blk.replace(/^\s*VAR(?:_GLOBAL)?\b/i, '').replace(/\bEND_VAR\b\s*$/i, '').split(';')) {
+    for (const part of blk.replace(/^\s*VAR(?:_GLOBAL)?\b(?:\s+(?:RETAIN|PERSISTENT|CONSTANT)\b)?/i, '').replace(/\bEND_VAR\b\s*$/i, '').split(';')) {
       const m = /^\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:\s*([A-Za-z_][\w]*(?:\s*\[[^\]]*\]\s*OF\s*\w+)?)/i.exec(part);
       if (m) for (const n of m[1].split(',')) out.push({ name: n.trim(), type: m[2].trim() });
     }

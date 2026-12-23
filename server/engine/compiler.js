@@ -23,7 +23,9 @@ const ELEM = { BOOL: 'BOOL', INT: 'INT', DINT: 'INT', SINT: 'INT', LINT: 'INT', 
   WORD: 'INT', DWORD: 'INT', BYTE: 'INT', REAL: 'REAL', LREAL: 'REAL', TIME: 'TIME' };
 
 const LOOP_MAX = 100000;
-const RT = { dt: 0 };
+const RT = { dt: 0, until: Infinity, ops: 0 };
+/** called on every loop pass: stops a runaway program while it is running, instead of after it finishes */
+function loopTick(line) { if ((++RT.ops & 255) === 0 && Date.now() > RT.until) throw new RtError(`Watchdog: the scan took too long — a loop is running away (line ${line})`); }
 
 const truthy = v => v === true || (typeof v === 'number' && v !== 0);
 const num = v => (typeof v === 'boolean' ? (v ? 1 : 0) : v);
@@ -335,9 +337,9 @@ class Parser {
 
   varBlock() {
     this.next();   // VAR or VAR_GLOBAL
-    let constant = false;
+    let constant = false, retain = false;
     const p0 = this.peek();
-    if (p0.t === 'id' && /^(RETAIN|PERSISTENT|CONSTANT)$/i.test(p0.v)) { constant = /^CONSTANT$/i.test(p0.v); this.i++; }
+    if (p0.t === 'id' && /^(RETAIN|PERSISTENT|CONSTANT)$/i.test(p0.v)) { constant = /^CONSTANT$/i.test(p0.v); retain = !constant; this.i++; }
     while (!this.accKw('END_VAR')) {
       if (this.peek().t === 'eof') this.fail('Expected END_VAR');
       const names = [this.expId()];
@@ -358,6 +360,7 @@ class Parser {
         if (t.k === 'f') { const st = makeVal(t, init); tag = { name: n.v, type: t.name, kind: 'FB', fb: st, v: st, t, desc: FB_TYPES[t.name].desc }; }
         else if (t.k === 'e') tag = { name: n.v, type: t.name, base: t.b, kind: 'MEM', v: makeVal(t, init), t, desc: '', constant };
         else tag = { name: n.v, type: t.name, kind: 'MEM', v: makeVal(t, init), t, desc: '' };
+        if (retain) tag.retain = true;
         this.tags[K] = tag;
         this.ctx.declared.push(K);
       }
@@ -578,6 +581,7 @@ class Parser {
       let n = 0;
       try {
         while (step > 0 ? tag.v <= end : tag.v >= end) {
+          loopTick(line);
           body();
           tag.v = coerce(tag.base, tag.v + step);
           if (++n > LOOP_MAX) throw new RtError(`FOR loop ran ${LOOP_MAX} times in one scan (line ${line})`);
@@ -595,7 +599,7 @@ class Parser {
     return () => {
       let n = 0;
       try {
-        while (truthy(f())) { body(); if (++n > LOOP_MAX) throw new RtError(`WHILE loop ran ${LOOP_MAX} times in one scan — infinite loop? (line ${line})`); }
+        while (truthy(f())) { loopTick(line); body(); if (++n > LOOP_MAX) throw new RtError(`WHILE loop ran ${LOOP_MAX} times in one scan — infinite loop? (line ${line})`); }
       } catch (e) { if (e !== EXIT) throw e; }
     };
   }
@@ -609,7 +613,7 @@ class Parser {
     return () => {
       let n = 0;
       try {
-        do { body(); if (++n > LOOP_MAX) throw new RtError(`REPEAT loop ran ${LOOP_MAX} times in one scan — infinite loop? (line ${line})`); } while (!truthy(f()));
+        do { loopTick(line); body(); if (++n > LOOP_MAX) throw new RtError(`REPEAT loop ran ${LOOP_MAX} times in one scan — infinite loop? (line ${line})`); } while (!truthy(f()));
       } catch (e) { if (e !== EXIT) throw e; }
     };
   }

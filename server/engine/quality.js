@@ -98,7 +98,7 @@ function measure(units) {
   const decl = [];
   const collectDecl = txt => {
     for (const blk of stripComments(txt).match(/\bVAR(?:_GLOBAL)?\b[\s\S]*?\bEND_VAR\b/gi) || [])
-      for (const part of blk.replace(/^\s*VAR(?:_GLOBAL)?\b/i, '').replace(/\bEND_VAR\b\s*$/i, '').split(';')) {
+      for (const part of blk.replace(/^\s*VAR(?:_GLOBAL)?\b(?:\s+(?:RETAIN|PERSISTENT|CONSTANT)\b)?/i, '').replace(/\bEND_VAR\b\s*$/i, '').split(';')) {
         const m = /^\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:(?!=)/.exec(part);
         if (m) for (const n of m[1].split(',')) decl.push(n.trim());
       }

@@ -67,7 +67,7 @@ const LEARN = (() => {
 <h2>Programs, languages and execution order</h2>
 <p>The Program tab shows the project the way Codesys or Studio 5000 do:</p>
 <ul><li><b>Data types</b>: your UDTs (<code>TYPE … END_TYPE</code>).</li>
-<li><b>Globals</b>: variables every program can use (<code>VAR_GLOBAL … END_VAR</code>). Ladder programs have no declarations of their own, so their tags live here.</li>
+<li><b>Globals</b>: variables every program can use (<code>VAR_GLOBAL … END_VAR</code>). Ladder programs have no declarations of their own, so their tags live here. Use <code>VAR_GLOBAL RETAIN … END_VAR</code> for values that must survive a restart, such as run hours and batch totals (a cold download resets them).</li>
 <li><b>Programs</b> in <b>ST</b> or <b>LD</b>: they run one after another every scan, in the numbered order. Use ↑ ↓ to change the order. Order matters: a program that runs later sees values written earlier in the same scan.</li></ul>
 <p>Download sends everything at once. A compile error jumps to the right program, and to the line (ST) or rung (LD).</p>
 

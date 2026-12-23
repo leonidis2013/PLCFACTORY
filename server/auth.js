@@ -10,11 +10,14 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const store = require('./store');
 
 const ROLES = ['viewer', 'operator', 'engineer', 'admin'];
 const rank = r => ROLES.indexOf(r);
 const COOKIE = 'plcf_session';
-const MAX_FAILS_USER = 5, MAX_FAILS_IP = 20, LOCK_MS = 15 * 60 * 1000;
+// 5 per username from one address, 20 per address, 50 per username from everywhere (that last one never blocks the LAN or an address
+// the user is already signed in from, so a stranger can't lock the real user out)
+const MAX_FAILS_PAIR = 5, MAX_FAILS_IP = 20, MAX_FAILS_USER = 50, LOCK_MS = 15 * 60 * 1000;
 
 function hashPassword(pw) {
   const salt = crypto.randomBytes(16);
@@ -41,23 +44,31 @@ class Auth {
     this.usersFile = path.join(dataDir, 'users.json');
     this.sessFile = path.join(dataDir, 'sessions.json');
     this.enabled = String(process.env.AUTH || 'on').toLowerCase() !== 'off';
-    this.users = this.read(this.usersFile, []);
-    this.sessions = new Map(Object.entries(this.read(this.sessFile, {})));
+    const u = store.readJson(this.usersFile, log, Array.isArray);
+    this.users = u.data || [];
+    this.damaged = u.state === 'damaged';
+    this.sessions = new Map(Object.entries(store.readJson(this.sessFile, log).data || {}));
+    try { this._m = fs.statSync(this.usersFile).mtimeMs; } catch { this._m = -1; }
+    this.onSessionsEnded = () => {};
     this.fails = new Map();
     this.bootstrap();
     setInterval(() => this.prune(), 60 * 60 * 1000).unref();
   }
-  read(f, d) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } }
   maybeReload() {   // pick up changes made with auth-cli.js while running
-    try { const m = fs.statSync(this.usersFile).mtimeMs; if (this._m && m !== this._m) this.users = this.read(this.usersFile, this.users); this._m = m; } catch {}
+    try { const m = fs.statSync(this.usersFile).mtimeMs; if (this._m && m !== this._m) { const r = store.readJson(this.usersFile, this.log, Array.isArray); if (r.data) { this.users = r.data; this.damaged = false; } } this._m = m; } catch {}
   }
-  saveUsers() { fs.writeFileSync(this.usersFile, JSON.stringify(this.users, null, 1), { mode: 0o600 }); try { this._m = fs.statSync(this.usersFile).mtimeMs; } catch {} }
-  saveSessions() { try { fs.writeFileSync(this.sessFile, JSON.stringify(Object.fromEntries(this.sessions)), { mode: 0o600 }); } catch (e) { this.log('Could not save sessions: ' + e.message); } }
-  prune() { const now = Date.now(); let ch = false; for (const [k, s] of this.sessions) if (s.exp < now) { this.sessions.delete(k); ch = true; } if (ch) this.saveSessions(); }
+  saveUsers() { store.writeJson(this.usersFile, this.users, { mode: 0o600, mirror: true }); this.damaged = false; try { this._m = fs.statSync(this.usersFile).mtimeMs; } catch {} }
+  saveSessions() { try { store.writeJson(this.sessFile, Object.fromEntries(this.sessions), { mode: 0o600, mirror: true }); } catch (e) { this.log('Could not save sessions: ' + e.message); } }
+  prune() { const now = Date.now(); let ch = false; for (const [k, s] of this.sessions) if (s.exp < now) { this.sessions.delete(k); ch = true; } if (ch) this.saveSessions(); for (const [k, f] of this.fails) if (Math.max(f.until, f.last + LOCK_MS) < now) this.fails.delete(k); }
 
   bootstrap() {
     if (!this.enabled) { this.log('WARNING: AUTH=off — anyone who can reach this server has full control. Use only on a private LAN.'); return; }
     if (this.users.length) { this.setupMode = false; return; }
+    if (this.damaged) {                   // never treat a damaged user list as a new install: that would let anyone become admin
+      this.setupMode = false;
+      this.log('USER LIST DAMAGED (users.json) and no backup is readable: nobody can sign in. Restore users.json, or add an admin with  node server/auth-cli.js add <name> <password> admin');
+      return;
+    }
     const pw = process.env.ADMIN_PASSWORD;
     if (pw && !pwProblem(pw)) {           // unattended install: admin from environment
       const name = validName(process.env.ADMIN_USER) ? process.env.ADMIN_USER : 'admin';
@@ -127,9 +138,22 @@ class Auth {
     if (s.exp - Date.now() < (this.days() * 864e5 - 36e5)) { s.exp = Date.now() + this.days() * 864e5; this.saveSessions(); }
     return { username: u.username, role: u.role, mustChange: !!u.mustChange };
   }
+  /** is this request's sign-in still good? (unlike user(), doesn't extend the session) */
+  sessionValid(req) {
+    if (!this.enabled) return true;
+    this.maybeReload();
+    const t = this.cookieToken(req), s = t && this.sessions.get(sha(t));
+    return !!s && s.exp >= Date.now() && this.users.some(x => x.username === s.username);
+  }
   can(user, minRole) { return !!user && rank(user.role) >= rank(minRole); }
 
-  throttleKey(req, username) { return [this.clientIp(req), 'u:' + String(username || '').toLowerCase()]; }
+  throttleKey(req, username) { const ip = this.clientIp(req), u = String(username || '').toLowerCase().slice(0, 40); return [ip, `p:${ip}|${u}`, 'u:' + u]; }
+  knownPlace(req, username) {
+    if (this.isLocal(req)) return true;
+    const ip = this.clientIp(req), u = String(username || '').toLowerCase(), now = Date.now();
+    for (const s of this.sessions.values()) if (s.ip === ip && s.exp > now && s.username.toLowerCase() === u) return true;
+    return false;
+  }
   locked(keys) {
     const now = Date.now();
     for (const k of keys) { const f = this.fails.get(k); if (f && f.until > now) return Math.ceil((f.until - now) / 60000); }
@@ -137,8 +161,10 @@ class Auth {
   }
   fail(keys) {
     for (const k of keys) {
-      const f = this.fails.get(k) || { n: 0, until: 0 };
-      f.n++; if (f.n >= (k.startsWith('u:') ? MAX_FAILS_USER : MAX_FAILS_IP)) { f.until = Date.now() + LOCK_MS; f.n = 0; }
+      const now = Date.now(), f = this.fails.get(k) || { n: 0, until: 0, last: now };
+      if (now - f.last > LOCK_MS) f.n = 0;
+      f.last = now;
+      f.n++; if (f.n >= (k.startsWith('u:') ? MAX_FAILS_USER : k.startsWith('p:') ? MAX_FAILS_PAIR : MAX_FAILS_IP)) { f.until = now + LOCK_MS; f.n = 0; }
       this.fails.set(k, f);
     }
   }
@@ -147,7 +173,7 @@ class Auth {
     if (this.setupMode) return { status: 409, body: { ok: false, setup: true, msg: 'First-run setup is not finished' } };
     const keys = this.throttleKey(req, b.username);
     this.maybeReload();
-    const mins = this.locked(keys);
+    const mins = this.locked(this.knownPlace(req, b.username) ? keys.slice(0, 2) : keys);
     if (mins) return { status: 429, body: { ok: false, msg: `Too many failed attempts. Try again in ${mins} min.` } };
     const u = this.users.find(x => x.username.toLowerCase() === String(b.username || '').toLowerCase());
     // always run scrypt so timing doesn't reveal whether the user exists
@@ -169,12 +195,14 @@ class Auth {
     const t = this.cookieToken(req);
     if (t) { this.sessions.delete(sha(t)); this.saveSessions(); }
     this.setCookie(req, res, '', 0);
+    this.onSessionsEnded();
     return { ok: true };
   }
   dropSessions(username, exceptToken) {
     const keep = exceptToken ? sha(exceptToken) : null;
     for (const [k, s] of this.sessions) if (s.username === username && k !== keep) this.sessions.delete(k);
     this.saveSessions();
+    this.onSessionsEnded();
   }
   changePassword(req, me, b) {
     const u = this.users.find(x => x.username === me.username);

@@ -69,6 +69,12 @@ docker build -t ghcr.io/leonidis2013/plcfactory:latest . && docker compose up -d
 | `PUBLIC_URL`, `TRUST_PROXY`, `TRUSTED_PROXIES`, `ALLOWED_HOSTS`, `COOKIE_SECURE`, `SESSION_DAYS`, `MODBUS`, `MODBUS_WRITE`, `MODBUS_ALLOW` | — | Optional. Normally set in **Settings → External access**; if set here they override and lock the field |
 | `AUTH` | on | `off` disables sign-in. Only for an isolated LAN |
 
+### Saved data
+
+Files are written whole or not at all, and the previous version is kept next to each one as `.bak`. If a file is ever damaged, the backup is restored and the damaged copy is kept as `.damaged-<time>` (see the container log). If the user list is damaged and has no backup, sign-in stays closed: add an admin with `auth-cli.js`.
+
+Variables in a `VAR RETAIN` (or `VAR_GLOBAL RETAIN`) block keep their values through a restart. They are saved within 5 seconds of a change and on a normal stop. A cold download resets them.
+
 ## Security & users
 
 Sign-in is **on by default**.
@@ -92,7 +98,7 @@ How it works:
 
 - Passwords are hashed with scrypt.
 - Sessions are random tokens in `HttpOnly; SameSite=Strict` cookies, and only token hashes are stored.
-- Sign-in is throttled: 5 failures per username or 20 per IP gives a 15-minute lock.
+- Sign-in is throttled for 15 minutes after 5 failures for a username from one address, 20 from one address, or 50 for a username from anywhere. The last limit never blocks your LAN or an address you're already signed in from, so a stranger can't lock you out.
 - Changing a password signs out the user's other devices.
 - Write requests must be same-origin JSON (CSRF protection).
 - A strict Content-Security-Policy, `X-Frame-Options: DENY` and `nosniff` are set on every response.
@@ -132,6 +138,7 @@ npm test                 # example programs, language self-test, every lesson (s
 server/
   index.js            HTTP API, Server-Sent Events, persistence, scan loop
   modbus.js           Modbus TCP server (FC 1,2,3,4,5,6,15,16)
+  store.js            safe file writes, .bak backups, recovery from damaged files
   auth.js             users, sessions, roles, login throttling, first-run setup (auth-cli.js = recovery)
   access.js           external-access settings: proxy trust, hosts, cookies, Modbus exposure
   engine/compiler.js  Structured Text → closures; UDTs, arrays, function blocks incl. PID
