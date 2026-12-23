@@ -1,0 +1,134 @@
+/* PLCFACTORY 3.2 — phone + touch layer. html.phone / html.touch are set by js/theme.js before first paint.
+   phone = narrow screen, or a short touch screen (phone held sideways); touch = finger-first device of any size (incl. iPad). */
+:root{--nav:0px;--kb:0px;--safe-b:env(safe-area-inset-bottom,0px);--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px);--safe-t:env(safe-area-inset-top,0px)}
+#mnav,#keybar{display:none}
+.tym{display:none}
+#hmiExit{display:none}
+#hmiWrap.full #hmiExit{display:block;position:absolute;top:calc(8px + var(--safe-t));right:calc(8px + var(--safe-r));z-index:8;width:44px;height:44px;padding:0;border-radius:50%;font-size:18px;opacity:.85}
+.netsvg .cable-hit{fill:none;stroke:transparent;stroke-width:24;pointer-events:stroke;cursor:pointer}
+
+/* ---------- touch: finger-sized targets, reliable press-and-hold ---------- */
+html.touch{-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+html.touch button{min-height:40px;touch-action:manipulation}
+html.touch select,html.touch input:not([type=checkbox]):not([type=range]){min-height:40px}
+html.touch input[type=checkbox]{width:22px;height:22px;flex:none}
+html.touch input[type=range]{min-height:34px}
+html.touch .seg button,html.touch .osel button{min-height:36px}
+html.touch #hmiCanvas button,html.touch #hmiCanvas input{min-height:0}
+html.touch details>summary{padding:8px 0}
+html.touch .chip{padding:8px 11px 8px 18px;font-size:13px} html.touch .chip::before{left:8px}
+html.touch .tree .nd{padding:8px 6px}
+html.touch .tt .fbtn{min-width:44px}
+html.touch .tt .val{padding-top:9px;padding-bottom:9px}
+html.touch .rtools button{min-width:38px} html.touch .add{min-width:38px;min-height:36px} html.touch .lrow>.add{margin-top:13px} html.touch .addb{min-height:34px;padding:0 12px}
+html.touch input.rc{min-height:34px}
+html.touch .panel,html.touch .opanel,html.touch #hmiCanvas,html.touch .netsvg,html.touch #planWrap{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html.touch .pbtn,html.touch .opb{touch-action:none}
+html.touch .opb{width:54px;height:54px} html.touch .oestop{width:58px;height:58px} html.touch .oestop i{width:43px;height:43px}
+html.touch .editing .w .rh{width:30px;height:30px;right:-12px;bottom:-12px;border-radius:6px}
+/* parts and devices block scrolling themselves (js); empty space scrolls the page */
+html.touch #planWrap,html.touch .netsvg{touch-action:pan-x pan-y}
+
+/* symbol keys + tag completion above the on-screen keyboard */
+html.touch #keybar.show{display:flex;position:fixed;left:0;right:0;bottom:var(--kb);z-index:45;gap:6px;overflow-x:auto;padding:6px calc(8px + var(--safe-r)) 6px calc(8px + var(--safe-l));background:var(--surface-3);border-top:1px solid var(--line-2);scrollbar-width:none}
+#keybar button{flex:none;min-width:40px;padding:0 11px;font:500 15px var(--mono);box-shadow:none}
+#keybar button.tagk2{background:var(--accent-soft);border-color:var(--accent-line);font-size:13.5px}
+#keybar button.done{font-family:var(--sans);font-size:13.5px;font-weight:600}
+
+/* ---------- phone layout ---------- */
+html.phone{--nav:calc(56px + var(--safe-b))}
+html.phone body{padding-bottom:calc(var(--nav) + 24px)}
+html.phone nav#tabs{display:none}
+html.phone header{height:calc(48px + var(--safe-t));padding:var(--safe-t) calc(8px + var(--safe-r)) 0 calc(8px + var(--safe-l));gap:6px}
+html.phone #home{top:calc(48px + var(--safe-t))}
+html.phone header button{min-height:36px}
+html.phone #themeBtn,html.phone #userBtn,html.phone #conn.ok,html.phone #scanInfo,html.phone #plcStat{display:none}
+html.phone #conn.bad{display:inline-flex}
+html.phone .brand{margin:0} html.phone .brand>span:not(.mark){display:none} html.phone .brand small{border:0;padding:0;font-size:10px}
+html.phone.phone .login-page .brand>span:not(.mark),html.phone body.login-page .brand>span:not(.mark){display:inline}
+html.phone body.login-page{padding-bottom:0}
+html.phone #wsBtn{flex:1;min-width:0;max-width:none} html.phone #wsBtn .nm{flex:1;text-align:left} html.phone #wsBtn .chipk{display:none}
+html.phone #layout{padding:0 calc(12px + var(--safe-r)) 16px calc(12px + var(--safe-l))}
+html.phone .home{padding:18px 14px 40px} html.phone .home h1{font-size:23px} html.phone .home .row.between{row-gap:10px} html.phone .home .modes{margin-top:14px}
+html.phone .mode-card{padding:12px}
+html.phone body.home-open{overflow:hidden}
+
+html.phone #mnav{display:flex;position:fixed;left:0;right:0;bottom:0;height:var(--nav);padding:0 var(--safe-r) var(--safe-b) var(--safe-l);z-index:35;background:var(--surface);border-top:1px solid var(--line-2)}
+#mnav button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:var(--muted);font:500 11px/1 var(--sans);position:relative}
+#mnav button.on{color:var(--accent);font-weight:600;box-shadow:inset 0 2px 0 var(--accent)}
+#mnav svg,.mtabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linejoin:round}
+#mnav .badge{position:absolute;top:4px;left:calc(50% + 6px)}
+html.phone body.home-open #mnav,html.phone body.home-open #statusbar,html.phone.kbopen #mnav,html.phone.kbopen #statusbar{display:none}
+html.phone #statusbar{bottom:var(--nav);height:24px;gap:12px;white-space:nowrap;overflow:hidden;font-size:11.5px;padding:0 calc(12px + var(--safe-r)) 0 calc(12px + var(--safe-l))}
+html.phone #statusbar .sb-t:not(#sbScan){display:none} html.phone #sbScan{margin-left:auto} html.phone #statusbar .grow{display:none}
+.mtabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 14px}
+.mtabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:70px;padding:8px 4px;position:relative}
+.mtabs button.on{border-color:var(--accent);color:var(--accent)} .mtabs button.extra{opacity:.65;border-style:dashed}
+.mtabs .badge{position:absolute;top:6px;right:8px}
+
+/* dialogs become bottom sheets */
+html.phone #modal{align-items:flex-end;padding:0 0 var(--kb)}
+html.phone .mbox{max-width:none;border-radius:16px 16px 0 0;border-width:1px 0 0;max-height:calc(86vh - var(--kb));max-height:calc(88dvh - var(--kb));padding:18px 16px calc(18px + var(--safe-b));overscroll-behavior:contain}
+html.phone #toast{bottom:calc(var(--nav) + 36px);width:max-content;max-width:92vw;border-radius:12px;text-align:center}
+html.phone.kbopen #toast{bottom:calc(var(--kb) + 66px)}
+
+/* program */
+html.phone #tab-program>.toolbar{display:grid;grid-template-columns:repeat(4,1fr)}
+html.phone #tab-program>.toolbar button{padding:6px 2px} html.phone #dlBtn{grid-column:span 2} html.phone #progStat{grid-column:span 2;align-self:center;text-align:right}
+html.phone .unitbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-12px;padding-right:12px} html.phone .unit{flex:none}
+html.phone .editor{height:56vh;height:56dvh} html.phone.kbopen .editor{height:calc(100dvh - var(--kb) - 120px);min-height:170px}
+html.phone .unithead input{width:150px} html.phone .unithead .tagk{display:none}
+html.phone #gutter{min-width:34px;padding-left:2px;padding-right:5px} html.phone #code{padding:10px 8px;font-size:13px}
+html.phone .ld{max-height:none;padding:6px 8px;overflow:visible}
+html.phone .rbody{min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;padding-bottom:4px} html.phone .rin{flex:none}
+html.phone .rhead{flex-wrap:wrap} html.phone .rtools{margin-left:auto} html.phone .rc{min-width:0}
+html.phone .ldprops{position:fixed;left:0;right:0;bottom:var(--nav);z-index:40;margin:0;padding:12px calc(14px + var(--safe-r)) 12px calc(14px + var(--safe-l));max-height:46vh;overflow:auto;display:grid;grid-template-columns:1fr 1fr;border-width:1px 0 0;border-radius:14px 14px 0 0;box-shadow:var(--shadow-l)}
+html.phone.kbopen .ldprops{bottom:calc(var(--kb) + 53px);max-height:calc(100dvh - var(--kb) - 150px)}
+html.phone .ldprops>label:first-child,html.phone .ldprops>.row,html.phone .ldprops>.newtag{grid-column:1/-1}
+html.phone .ldprops input,html.phone .ldprops select{width:100%} html.phone .ldprops>.row button{flex:1}
+html.phone .ld:has(.ldprops){padding-bottom:42vh}
+
+/* plant */
+html.phone #view3d{height:42vh;height:42dvh}
+html.phone .panel{gap:12px;padding-left:8px;padding-right:8px} html.phone .pbtn{width:74px;height:54px} html.phone .estop{width:72px;height:72px} html.phone .estop span{width:54px;height:54px}
+html.phone #plantActions>button,html.phone #plantActions>label{width:100%;white-space:normal} html.phone #plantActions input[type=range]{flex:1;width:auto!important}
+
+/* hmi */
+html.phone .bezel{padding:6px 6px 8px} html.phone #hmiEditTools{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%;order:5}
+html.phone #hmiWrap.zoomed{overflow:auto;-webkit-overflow-scrolling:touch}
+html.phone #hmiProps .grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+
+/* tables and rows that were built for wide screens */
+html.phone .sensor{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} html.phone .sensor select,html.phone .sensor input{width:100%}
+html.phone .act{grid-template-columns:1fr auto} html.phone .act>:first-child{grid-column:1/-1}
+html.phone .cfgrow{grid-template-columns:1fr 1fr 1fr;border:1px solid var(--line);border-radius:6px;padding:8px} html.phone .cfgrow.muted{display:none}
+html.phone .cfgrow [data-k=tag],html.phone .cfgrow [data-k=msg]{grid-column:1/-1}
+html.phone .almrow{grid-template-columns:auto 1fr auto} html.phone .almrow>:nth-child(3){grid-column:1/3;grid-row:2} html.phone .almrow>:nth-child(4){grid-column:3;grid-row:1/3}
+html.phone .ev{grid-template-columns:auto 1fr} html.phone .ev>span:last-child{grid-column:1/-1}
+html.phone #trend{height:36vh}
+html.phone .pen{grid-template-columns:16px 1fr 1fr auto auto;padding-bottom:10px;border-bottom:1px solid var(--line)}
+html.phone .pen [data-k=tag]{grid-column:2/5} html.phone .pen [data-del]{grid-column:5;grid-row:1} html.phone .pen [data-k=min]{grid-column:2;grid-row:2} html.phone .pen [data-k=max]{grid-column:3;grid-row:2} html.phone .pen [data-pv]{grid-column:4/6;grid-row:2;min-width:52px;text-align:right}
+html.phone #tagFilter{width:100%}
+html.phone .tt tr:not(.grp)>:nth-child(2){width:0;padding:0;font-size:0} html.phone .tym{display:inline;font:500 10.5px var(--sans);color:var(--dim);margin-left:6px;font-style:normal}
+html.phone .tt{table-layout:fixed} html.phone .tt th:nth-child(3){width:27%} html.phone .tt th:nth-child(4){width:64px}
+html.phone .tt .nm{overflow-wrap:anywhere} html.phone .tym{white-space:nowrap} html.phone .tt .val{min-width:0} html.phone .tt .val input{width:100%!important}
+html.phone .urow{grid-template-columns:1fr 1fr} html.phone .prose table{display:block;overflow-x:auto} html.phone .prose{overflow-wrap:break-word}
+html.phone .diag td{word-break:break-word}
+html.phone .sbrow{flex-direction:column;align-items:stretch} html.phone .sbrow .acts{flex-direction:row} html.phone .sbrow .acts button{flex:1}
+html.phone .mlist{grid-template-columns:1fr}
+
+/* builder: palette is a swipeable strip, the plan stays on screen */
+html.phone .palette{flex-wrap:nowrap;overflow-x:auto;margin:0 -12px;padding:0 12px 4px;scrollbar-width:none;align-items:center;min-width:0} html.phone .palette button{flex:none}
+html.phone .palette .cat{width:auto;flex:none;margin:0 2px 0 8px} html.phone .palette .cat:first-child{margin-left:0}
+html.phone .build>*{min-width:0}
+html.phone #planWrap svg{height:42vh}
+html.phone .bprops .grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+html.phone .netsvg{width:auto;min-width:640px} html.phone .nettools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none} html.phone .nettools>*{flex:none}
+html.phone .nettools #netConn{order:-3} html.phone .nettools #netVer{order:-2} html.phone .nettools #netStart{order:-1} html.phone .nettools .grow{display:none}
+
+/* phone held sideways */
+@media (max-height:500px) and (orientation:landscape){
+  html.phone{--nav:calc(44px + var(--safe-b))} html.phone #mnav button{flex-direction:row;gap:6px} html.phone #mnav svg{width:18px;height:18px}
+  html.phone #statusbar{display:none} html.phone body{padding-bottom:var(--nav)}
+  html.phone #view3d{height:62vh} html.phone #planWrap svg{height:56vh} html.phone .ldprops{grid-template-columns:repeat(4,1fr);max-height:60vh} html.phone .ldprops>label:first-child{grid-column:auto}
+}

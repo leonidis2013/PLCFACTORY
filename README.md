@@ -26,6 +26,7 @@ Progress is kept per user in `/data/progress.json`.
 | **HMI builder** | Drag-and-drop editor on an 800×480 canvas: buttons, switches, lamps, values, setpoints, bars, motors, valves, PID faceplates, mini-trends, alarm banner. Two screen styles: **ISA-101 high-performance** (gray, colour only for abnormal states, as used in real plants) or **dark control room**. Full-screen mode for a tablet. |
 | **SCADA** | Alarms (priorities, ack, return-to-normal), event log, 6-pen trend with per-pen scaling, tag browser with write and **force**. |
 | **3D / 2D plant views** | Custom WebGL renderer with no external libraries, so it works offline. Orbit, pinch-zoom and pan, with live labels. |
+| **Phone & tablet** | On a phone: bottom navigation, instruction and dialog sheets, finger-sized controls, swipeable rungs. On any touch device: PLC symbol keys and tag completion above the on-screen keyboard. The full-screen HMI turns sideways to fill a phone held upright. |
 
 ## Plants
 

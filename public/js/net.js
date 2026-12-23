@@ -85,7 +85,8 @@ const NET = (() => {
   function svg() {
     const maxX = Math.max(700, ...net.devices.map(d => d.x + TYPES[d.type].w + 40)), maxY = Math.max(420, ...net.devices.map(d => d.y + H + 60));
     const links = net.links.map((l, i) => { const e = linkEnds(l); if (!e) return ''; const [[x1, y1], [x2, y2]] = e, my = Math.max(y1, y2) + 26;
-      return `<path d="M${x1} ${y1} C${x1} ${my} ${x2} ${my} ${x2} ${y2}" class="cable${selLink === i ? ' sel' : ''}${l.down ? ' unplug' : ''}" data-link="${i}"/>`; }).join('');
+      const path = `M${x1} ${y1} C${x1} ${my} ${x2} ${my} ${x2} ${y2}`;
+      return `<path d="${path}" class="cable-hit" data-link="${i}"/><path d="M${x1} ${y1} C${x1} ${my} ${x2} ${my} ${x2} ${y2}" class="cable${selLink === i ? ' sel' : ''}${l.down ? ' unplug' : ''}" data-link="${i}"/>`; }).join('');
     const devs = net.devices.map(d => { const t = TYPES[d.type], n = ports(d);
       const pts = Array.from({ length: n }, (_, i) => { const [px, py] = portPos(d, i); return `<rect x="${px - 5}" y="${py - 5}" width="10" height="8" rx="1" class="port${i < used(d) ? ' used' : ''}"/>`; }).join('');
       const rack = d.rack ? `<g>${d.rack.map((m, i) => `<rect x="${d.x + 8 + i * 13}" y="${d.y + 34}" width="11" height="20" class="slot ${m ? 'm-' + m : 'empty'}"/>`).join('')}</g>` : '';
@@ -98,7 +99,7 @@ const NET = (() => {
   }
   function props() {
     if (selLink !== null && net.links[selLink]) { const l = net.links[selLink]; return `<div class="netprops"><b>Cable</b> ${esc(dev(l.a).name)} ↔ ${esc(dev(l.b).name)}${l.down ? ' <span class="chipk bad">unplugged</span>' : ''}<button data-act="plug" ${o.editable ? '' : 'disabled'}>${l.down ? '⇄ Plug back in' : '⇄ Unplug (live)'}</button><button data-act="dellink" class="danger">Delete cable</button></div>`; }
-    const d = sel && dev(sel); if (!d) return '<div class="netprops muted small">Select a device to edit it. Use <b>Connect</b>, then click two devices to run a cable.</div>';
+    const d = sel && dev(sel); if (!d) return '<div class="netprops muted small">Select a device to edit it. Use <b>Connect</b>, then pick two devices to run a cable.</div>';
     const t = TYPES[d.type];
     const rack = d.rack ? `<div class="chassis"><div class="ch-h">Chassis · ${d.rack.length} slots <span class="row"><button data-act="slots-">−</button><button data-act="slots+">＋ slot</button></span></div><div class="ch-slots">${d.rack.map((m, i) => `<label class="chs ${m ? 'm-' + m : 'empty'}"><span>Slot ${i}</span>${i === 0 ? `<b>${t.slot0}</b><small>${MODS[t.slot0].label}</small>` : `<select data-slot="${i}" ${o.editable ? '' : 'disabled'}>${Object.entries(MODS).filter(([k]) => k !== 'CPU' && k !== 'ADPT').map(([k, v]) => `<option value="${k}" ${k === m ? 'selected' : ''}>${k || '—'} ${v.label}</option>`).join('')}</select>`}</label>`).join('')}</div></div>` : '';
     return `<div class="netprops"><span class="chipk">${t.label}</span><label>Name <input data-f="name" value="${esc(d.name)}" maxlength="20"></label>${d.type !== 'sw' ? `<label>IP address <input data-f="ip" value="${esc(d.ip || '')}" maxlength="15" inputmode="decimal"></label><span class="small muted">/24</span>` : ''}<button data-act="power" ${o.editable ? '' : 'disabled'}>${d.off ? '⏻ Power on' : '⏻ Power off (live)'}</button><button data-act="del" class="danger">Delete device</button></div>${statusLine(d)}${rack}`;
@@ -120,7 +121,7 @@ const NET = (() => {
   function render() {
     if (!host) return;
     host.innerHTML = `<div class="nettools"><span class="small muted">Add</span>${Object.entries(TYPES).map(([k, t]) => `<button data-add="${k}" ${o.editable ? '' : 'disabled'}>＋ ${t.label}</button>`).join('')}
-      <span class="grow"></span><button id="netConn" class="${connectFrom !== null ? 'on' : ''}" ${o.editable ? '' : 'disabled'}>${connectFrom ? 'Click the other device…' : '⌁ Connect'}</button><button id="netVer" class="primary">✓ Verify</button>
+      <span class="grow"></span><button id="netConn" class="${connectFrom !== null ? 'on' : ''}" ${o.editable ? '' : 'disabled'}>${connectFrom ? 'Pick the other device…' : '⌁ Connect'}</button><button id="netVer" class="primary">✓ Verify</button>
       ${net.devices.length ? '' : `<button id="netStart" ${o.editable ? '' : 'disabled'}>Start from a typical layout</button>`}</div>
       <div class="netwrap">${net.devices.length ? svg() : '<p class="muted" style="padding:30px;text-align:center">No network yet. Add a controller, a switch and devices, or start from a typical layout.</p>'}</div>${props()}${issuesHtml()}`;
     host.querySelectorAll('[data-add]').forEach(b => b.onclick = () => add(b.dataset.add));
@@ -128,6 +129,7 @@ const NET = (() => {
     host.querySelector('#netConn').onclick = () => { connectFrom = connectFrom === null ? (sel || '') : null; render(); };
     host.querySelector('#netVer').onclick = () => { issues = verify(); render(); };
     host.querySelectorAll('[data-link]').forEach(p => p.addEventListener('pointerdown', e => { e.stopPropagation(); selLink = +p.dataset.link; sel = null; render(); }));
+    host.querySelectorAll('[data-dev]').forEach(g => g.addEventListener('touchstart', e => { if (o.editable) e.preventDefault(); }, { passive: false }));
     host.querySelectorAll('[data-dev]').forEach(g => g.addEventListener('pointerdown', e => down(e, g.dataset.dev)));
     host.querySelectorAll('[data-f]').forEach(inp => inp.onchange = () => { const d = dev(sel); d[inp.dataset.f] = inp.value.trim(); changed(); });
     host.querySelectorAll('[data-slot]').forEach(s => s.onchange = () => { dev(sel).rack[+s.dataset.slot] = s.value; changed(); });
@@ -144,6 +146,7 @@ const NET = (() => {
   }
   function down(e, id) {
     e.preventDefault();
+    if (drag) return;
     if (connectFrom !== null) {
       if (!connectFrom) { connectFrom = id; sel = id; render(); return; }
       if (connectFrom !== id) { net.links.push({ a: connectFrom, b: id }); connectFrom = null; changed(); } return;
@@ -152,10 +155,12 @@ const NET = (() => {
     const svgEl = host.querySelector('.netsvg'), pt = svgEl.createSVGPoint(), d = dev(id);
     const toSvg = ev => { pt.x = ev.clientX; pt.y = ev.clientY; return pt.matrixTransform(svgEl.getScreenCTM().inverse()); };
     const p0 = toSvg(e); drag = { id, dx: p0.x - d.x, dy: p0.y - d.y, moved: false };
-    const mv = ev => { if (!drag || !o.editable) return; const p = toSvg(ev); d.x = Math.max(0, Math.round((p.x - drag.dx) / 10) * 10); d.y = Math.max(0, Math.round((p.y - drag.dy) / 10) * 10); drag.moved = true;
+    const touchG = e.pointerType === 'touch' ? host.querySelector(`[data-dev="${id}"]`) : null, x0 = d.x, y0 = d.y;
+    const mv = ev => { if (!drag || !o.editable || ev.pointerId !== e.pointerId) return; if (touchG && !drag.moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 8) return; const p = toSvg(ev); d.x = Math.max(0, Math.round((p.x - drag.dx) / 10) * 10); d.y = Math.max(0, Math.round((p.y - drag.dy) / 10) * 10); drag.moved = true;
+      if (touchG) { touchG.setAttribute('transform', `translate(${d.x - x0} ${d.y - y0})`); return; }     // redraw once, when the finger lifts
       const g = host.querySelector(`[data-dev="${id}"]`); if (g) { const nh = document.createElement('div'); nh.innerHTML = svg(); svgEl.innerHTML = nh.firstChild.innerHTML; } };
-    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); const m = drag && drag.moved; drag = null; if (m) changed(); else render(); };
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    const up = ev => { if (ev.pointerId !== e.pointerId) return; window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); const m = drag && drag.moved; drag = null; if (m) changed(); else render(); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   }
   function changed() {
     issues = issues ? verify() : null; render();

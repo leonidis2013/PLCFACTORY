@@ -465,19 +465,27 @@ const SBX = (() => {
     function attachDrag() {
       const wrap = B.el.querySelector('#planWrap');
       let drag = null;
+      // touch: a part owns the gesture, empty space scrolls the page. The plan is not redrawn until the finger lifts
+      // (removing the touched node mid-gesture loses events on iOS); the part itself is moved instead.
+      wrap.addEventListener('touchstart', e => { if (B.editable && e.target.closest('.comp')) e.preventDefault(); }, { passive: false });
+      wrap.addEventListener('click', e => { if (!e.target.closest('.comp') && B.sel) { B.sel = null; draw(); props(); } });
       const pt = e => { const svg = wrap.querySelector('svg'); const P = svg.createSVGPoint(); P.x = e.clientX; P.y = e.clientY; const q = P.matrixTransform(svg.getScreenCTM().inverse()); return [q.x / 100, q.y / 100]; };
       wrap.addEventListener('pointerdown', e => {
         const g = e.target.closest('.comp');
+        const touchy = e.pointerType === 'touch';
+        if (drag) return;
+        if (!g && touchy) return;
         if (!g) { if (B.sel) { B.sel = null; draw(); props(); } return; }
         const c = B.draft.components.find(q => q.id === g.dataset.id); if (!c) return;
-        if (B.sel !== c.id) { B.sel = c.id; draw(); props(); }
+        if (B.sel !== c.id) { B.sel = c.id; if (!touchy || !B.editable) { draw(); props(); } }
         if (!B.editable) return;
         const [mx, my] = pt(e);
-        drag = { c, dx: c.x - mx, dy: c.y - my, moved: false, pid: e.pointerId };
+        drag = { c, dx: c.x - mx, dy: c.y - my, moved: false, pid: e.pointerId, g: touchy ? g : null, g0: g.getAttribute('transform') || '', sx: e.clientX, sy: e.clientY, x0: c.x, y0: c.y, p0: c.props.pos };
         try { wrap.setPointerCapture(e.pointerId); } catch (x) {}
       });
       wrap.addEventListener('pointermove', e => {
         if (!drag || e.pointerId !== drag.pid) return;
+        if (drag.g && !drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;
         const [mx, my] = pt(e), snap = v => Math.round(v * 20) / 20;
         const c = drag.c;
         if (c.type === 'cylinder' && B.draft.components.find(q => q.id === c.props.conveyor)) {
@@ -485,9 +493,11 @@ const SBX = (() => {
           c.props.pos = +clampN(snap(mx - cv.x), 0, +cv.props.length).toFixed(2);
         } else if ((c.type === 'heater' && c.props.tank) || (c.type === 'motor' && c.props.attach)) return;
         else { c.x = +snap(mx + drag.dx).toFixed(2); c.y = +snap(my + drag.dy).toFixed(2); }
-        drag.moved = true; B.dirty = true; draw();
+        drag.moved = true; B.dirty = true;
+        if (drag.g) { const px = c.type === 'cylinder' && c.props.pos !== drag.p0 ? c.props.pos - drag.p0 : c.x - drag.x0; drag.g.setAttribute('transform', `translate(${px * 100} ${(c.y - drag.y0) * 100}) ${drag.g0}`); }
+        else draw();
       });
-      const end = () => { if (drag && drag.moved) props(); drag = null; };
+      const end = e => { if (!drag || e.pointerId !== drag.pid) return; if (drag.g) draw(); if (drag.g || drag.moved) props(); drag = null; };
       wrap.addEventListener('pointerup', end); wrap.addEventListener('pointercancel', end);
       if (!B.keyBound) { B.keyBound = true; document.addEventListener('keydown', e => { if (!B || !B.sel || document.body.dataset.tab !== 'build' || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return; if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(); } }); }
     }
@@ -501,7 +511,7 @@ const SBX = (() => {
     function props() {
       const el = B.el.querySelector('#bProps');
       const c = B.draft.components.find(q => q.id === B.sel);
-      if (!c) { el.innerHTML = `<p class="muted small" style="margin:0">Click a part to edit it. Drag parts to arrange them; cylinders slide along their conveyor. <b>Apply to machine</b> rebuilds the simulation — the PLC keeps running your program, and new outputs and sensor signals appear in the I/O tab.</p>`; return; }
+      if (!c) { el.innerHTML = `<p class="muted small" style="margin:0">Click or tap a part to edit it. Drag parts to arrange them; cylinders slide along their conveyor. <b>Apply to machine</b> rebuilds the simulation — the PLC keeps running your program, and new outputs and sensor signals appear in the I/O tab.</p>`; return; }
       const t = B.cat.types[c.type], dis = B.editable ? '' : 'disabled';
       const refOpts = (d, v) => {
         const o = [];

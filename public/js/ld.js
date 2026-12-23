@@ -18,7 +18,7 @@ const LDE = (() => {
   };
   const debounce2 = (fn, ms) => { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
   const isBox = t => !['NO', 'NC', 'P', 'N', 'ONS', 'COIL', 'NCOIL', 'SET', 'RST'].includes(t);
-  let host, pou, opts, sel = null, errRung = 0;
+  let host, pou, opts, sel = null, shown = null, errRung = 0;
 
   const truthy = v => v === true || (typeof v === 'number' && v !== 0);
   function value(expr) {
@@ -94,6 +94,7 @@ const LDE = (() => {
     if (!host) return;
     const ed = opts.editable;
     const rungs = pou.rungs || (pou.rungs = []);
+    const sx = [...host.querySelectorAll('.rbody')].map(b => b.scrollLeft);     // phones scroll each rung sideways
     host.innerHTML = `<datalist id="ldTags">${opts.tagNames().map(n => `<option value="${esc2(n)}">`).join('')}</datalist>` +
       rungs.map((rg, r) => `<div class="rung${errRung === r + 1 ? ' err' : ''}" data-r="${r}">
         <div class="rhead"><span class="rn">${String(r + 1).padStart(3, '0')}</span>
@@ -117,7 +118,9 @@ const LDE = (() => {
         </div>
         ${sel && sel.startsWith(r + ':') ? propsHtml(r) : ''}
       </div>`).join('') +
-      (ed ? `<div class="row" style="margin:8px 0"><button data-a="addrung" class="primary">＋ Rung</button><span class="muted small">Click an element to edit it. Branches are OR'ed; contacts in a branch are AND'ed.</span></div>` : '');
+      (ed ? `<div class="row" style="margin:8px 0"><button data-a="addrung" class="primary">＋ Rung</button><span class="muted small">Click or tap an element to edit it. Branches are OR'ed; contacts in a branch are AND'ed.</span></div>` : '');
+    host.querySelectorAll('.rbody').forEach((b, i) => { if (sx[i]) b.scrollLeft = sx[i]; });
+    if (sel !== shown) { shown = sel; const e = sel && document.documentElement.classList.contains('phone') && host.querySelector('.el.sel'); if (e) e.scrollIntoView({ block: 'center', inline: 'center' }); }
     bind();
     update();
   }
@@ -161,7 +164,7 @@ const LDE = (() => {
   function changed() { opts.onChange(); render(); }
   function bind() {
     const ed = opts.editable;
-    host.querySelectorAll('.el').forEach(e => e.onclick = ev => { if (!ed) return; ev.stopPropagation(); sel = sel === e.dataset.id ? null : e.dataset.id; render(); const f = host.querySelector('.ldprops input'); if (f && !f.value) f.focus(); });
+    host.querySelectorAll('.el').forEach(e => e.onclick = ev => { if (!ed) return; ev.stopPropagation(); sel = sel === e.dataset.id ? null : e.dataset.id; render(); const f = host.querySelector('.ldprops input'); if (f && !f.value && !document.documentElement.classList.contains('phone')) f.focus(); });
     if (!ed) return;
     host.querySelectorAll('.rc').forEach(i => i.oninput = () => { pou.rungs[+i.dataset.r].comment = i.value; opts.onChange(); });
     host.querySelectorAll('[data-a]').forEach(b => b.onclick = ev => {

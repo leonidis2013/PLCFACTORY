@@ -24,7 +24,9 @@ const HMI = (() => {
     $('#hmiDupBtn').onclick = () => { if (!sel) return; const o = Object.assign({}, list.find(x => x.id === sel), { id: uid() }); o.x = Math.min(800 - o.w, o.x + 20); o.y = Math.min(480 - o.h, o.y + 20); list.push(o); changed(); select(o.id); };
     $('#hmiDelBtn').onclick = () => { if (!sel) return; const i = list.findIndex(x => x.id === sel); if (i >= 0) list.splice(i, 1); sel = null; changed(); };
     $('#hmiResetBtn').onclick = async () => { await fetch('/api/reset-project', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ part: 'hmi' }) }); sel = null; };
-    $('#hmiFullBtn').onclick = () => { wrap.classList.toggle('full'); layout(); };
+    $('#hmiFullBtn').onclick = () => { if (editing) setEdit(false); wrap.classList.toggle('full'); layout(); };
+    $('#hmiExit').onclick = () => { wrap.classList.remove('full'); layout(); };
+    window.addEventListener('plcf-device', layout);
     canvas.addEventListener('pointerdown', onEditDown);
     $('#hmiTheme').onchange = e => { setTheme(e.target.value); build(); fetch('/api/hmitheme', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: e.target.value }) }); };
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && wrap.classList.contains('full')) { wrap.classList.remove('full'); layout(); } });
@@ -35,6 +37,7 @@ const HMI = (() => {
     $('#hmiEditBtn').textContent = on ? '✓ Done' : '✎ Edit';
     $('#hmiEditTools').hidden = !on;
     if (!on) { sel = null; props.hidden = true; items.forEach(i => i.el.classList.remove('sel')); }
+    layout();
   }
   function load(l, soft) {
     const j = JSON.stringify(l);
@@ -45,8 +48,19 @@ const HMI = (() => {
   function layout() {
     if (!wrap) return;
     const full = wrap.classList.contains('full');
+    if (full) wrap.style.height = '';      // a leftover inline height would keep it from filling the screen
     const W = wrap.clientWidth, H = full ? wrap.clientHeight : Infinity;
+    const phone = document.documentElement.classList.contains('phone'), zoomed = phone && editing && !full;
+    wrap.classList.toggle('zoomed', zoomed);
+    if (!zoomed) wrap.scrollLeft = wrap.scrollTop = 0;
+    if (full && phone && H > W) {        // phone held upright: turn the screen sideways so it fills the display
+      scale = Math.min(W / 480, H / 800);
+      canvas.style.transform = `rotate(90deg) scale(${scale})`;
+      canvas.style.left = ((W + 480 * scale) / 2) + 'px'; canvas.style.top = ((H - 800 * scale) / 2) + 'px'; wrap.style.height = '';
+      return;
+    }
     scale = Math.min(W / 800, H / 480);
+    if (zoomed) scale = Math.max(scale, 0.8);   // big enough to grab a widget; swipe the background to move around
     canvas.style.transform = `scale(${scale})`;
     if (full) { canvas.style.left = ((W - 800 * scale) / 2) + 'px'; canvas.style.top = ((wrap.clientHeight - 480 * scale) / 2) + 'px'; wrap.style.height = ''; }
     else { canvas.style.left = canvas.style.top = '0'; wrap.style.height = (480 * scale) + 'px'; }
@@ -235,9 +249,16 @@ const HMI = (() => {
       return `<label>${FLABEL[k]}<input ${numeric ? 'type="number" step="any"' : ''} data-k="${k}" value="${esc(w[k] ?? '')}"></label>`;
     }).join('');
     props.innerHTML = `<div class="row between"><b>${w.type}</b><span class="muted small">x ${w.x} · y ${w.y} · ${w.w}×${w.h}</span></div>
-      <datalist id="hmiTagDL">${tagOpts.map(n => `<option value="${esc(n)}">`).join('')}</datalist><div class="grid">${f}</div>
+      <datalist id="hmiTagDL">${tagOpts.map(n => `<option value="${esc(n)}">`).join('')}</datalist><div class="grid">${f}${[['x', 'Left'], ['y', 'Top'], ['w', 'Width'], ['h', 'Height']].map(([k, l]) => `<label>${l}<input type="number" step="10" data-g="${k}" value="${w[k]}"></label>`).join('')}</div>
       ${w.type === 'button' ? '<p class="muted small">Momentary: writes TRUE while pressed, FALSE on release. Point it at a memory BOOL (e.g. HMI_Start), not at an input.</p>' : ''}
       ${w.type === 'pid' ? '<p class="muted small">Tag = the name of a PID instance in your program. KP/TN/TV/MANUAL are written into the block — do not also assign them in the PID call, or the program will overwrite your tuning every scan.</p>' : ''}`;
+    props.querySelectorAll('[data-g]').forEach(inp => inp.addEventListener('change', () => {
+      const v = Math.round(parseFloat(inp.value)); if (!Number.isFinite(v)) return renderProps();
+      w[inp.dataset.g] = v;
+      w.w = Math.max(20, Math.min(800, w.w)); w.h = Math.max(20, Math.min(480, w.h));
+      w.x = Math.max(0, Math.min(800 - w.w, w.x)); w.y = Math.max(0, Math.min(480 - w.h, w.y));
+      changed();
+    }));
     props.querySelectorAll('[data-k]').forEach(inp => {
       inp.addEventListener('change', () => {
         const k = inp.dataset.k;

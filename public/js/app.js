@@ -959,10 +959,10 @@ function buildTags() {
       if (t.kind === 'FB') {
         const def = S.meta.fbTypes[t.type];
         const mem = [...Object.keys(def.in), ...Object.keys(def.out)];
-        h += `<tr><td class="nm">${esc(t.name)}<div class="ds">${esc(t.desc)}</div></td><td>${t.type}</td><td colspan="2" class="small">` +
+        h += `<tr><td class="nm">${esc(t.name)}<i class="tym">${t.type}</i><div class="ds">${esc(t.desc)}</div></td><td>${t.type}</td><td colspan="2" class="small">` +
           mem.map(m => `<span style="display:inline-block;margin:0 10px 2px 0">${m}=<span class="val" data-fb="${esc(t.name)}.${m}" data-in="${m in def.in ? 1 : 0}">—</span></span>`).join('') + '</td></tr>';
       } else {
-        h += `<tr data-k="${t.key}"><td class="nm">${esc(t.name)}<div class="ds">${esc(t.desc)}</div></td><td>${t.type}</td><td class="val" data-v="${t.key}">—</td>
+        h += `<tr data-k="${t.key}"><td class="nm">${esc(t.name)}<i class="tym">${t.type}</i><div class="ds">${esc(t.desc)}</div></td><td>${t.type}</td><td class="val" data-v="${t.key}">—</td>
           <td>${t.kind === 'SYS' ? '' : `<button class="fbtn" data-f="${t.key}">F</button>`}</td></tr>`;
       }
     }
@@ -1054,12 +1054,13 @@ async function doRefresh(resetEditor) {
 
 // ---------- live stream ----------
 function connect() {
-  const es = new EventSource('/api/stream');
+  if (S.es) S.es.close();
+  const es = S.es = new EventSource('/api/stream');
   es.onopen = () => { $('#conn').className = 'pill small ok'; $('#conn').title = 'Connected to the PLC'; };
   es.onerror = () => { $('#conn').className = 'pill small bad'; $('#conn').title = 'Disconnected — retrying'; api('GET', '/api/me').catch(() => {}); };
   es.onmessage = e => {
     const s = JSON.parse(e.data);
-    S.snap = s;
+    S.snap = s; S.lastMsg = Date.now();
     { const lost = !!(s.net && s.net.hmi === false), el = $('#hmiComm'); if (el && el.hidden === lost) el.hidden = !lost; }
     if (s.events) { S.events = s.events; if (document.body.dataset.tab === 'alarms') renderEvents(); }
     sample(s);

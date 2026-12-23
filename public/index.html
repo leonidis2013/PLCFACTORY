@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f6f7f9">
 <script src="js/theme.js"></script>
 <title>PLCFACTORY</title>
@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/mobile.css">
 </head>
 <body data-tab="program">
 <header id="top">
@@ -101,7 +102,7 @@
           <select id="hmiTheme" data-min="engineer"><option value="hp">ISA-101 high-performance</option><option value="dark">Dark control room</option></select></label>
         <button id="hmiFullBtn" class="ghost" title="Full screen HMI">⛶</button>
       </div>
-      <div class="bezel"><div class="bezel-tag"><span>HMI-01 · Operator station</span><span id="hmiClock"></span></div><div id="hmiWrap"><div id="hmiCanvas" class="hp"></div><div id="hmiComm" hidden><b>⚠ COMMUNICATION LOST</b><span>HMI-01 has no network path to the controller.<br>Values are frozen and commands are blocked.</span></div></div></div>
+      <div class="bezel"><div class="bezel-tag"><span>HMI-01 · Operator station</span><span id="hmiClock"></span></div><div id="hmiWrap"><div id="hmiCanvas" class="hp"></div><button id="hmiExit" title="Exit full screen" aria-label="Exit full screen">✕</button><div id="hmiComm" hidden><b>⚠ COMMUNICATION LOST</b><span>HMI-01 has no network path to the controller.<br>Values are frozen and commands are blocked.</span></div></div></div>
       <div id="hmiProps" class="card" hidden></div>
     </section>
 
@@ -204,6 +205,7 @@
 <script src="js/net.js"></script>
 <script src="js/organizer.js"></script>
 <script src="js/modes.js"></script>
+<script src="js/mobile.js"></script>
 <footer id="statusbar"><span class="sb-mode"><i class="lamp" id="lmRun"></i><b id="sbMode">—</b></span><span class="sb-l"><i class="lamp" id="lmOk"></i>OK</span><span class="sb-l"><i class="lamp" id="lmIo"></i>I/O</span><span class="sb-l"><i class="lamp" id="lmForce"></i><span id="sbForce">No forces</span></span><span id="sbScan" class="sb-t"></span><span class="grow"></span><span id="sbWs" class="sb-t"></span><span id="sbVer" class="sb-t"></span></footer>
 </body>
 </html>

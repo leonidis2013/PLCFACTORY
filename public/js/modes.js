@@ -317,5 +317,5 @@ const MODES = (() => {
     const cur = $(`#tabs [data-t="${document.body.dataset.tab}"]`);
     if (cur && cur.classList.contains('lt-hide')) setTab('mission');
   }
-  return { openHome, closeHome, renderMission, renderBuild, onProject, tick, defaultTab };
+  return { applyTabs, openHome, closeHome, renderMission, renderBuild, onProject, tick, defaultTab };
 })();

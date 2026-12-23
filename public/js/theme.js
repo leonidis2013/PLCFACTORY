@@ -18,3 +18,11 @@
   mq.addEventListener ? mq.addEventListener('change', apply) : mq.addListener(apply);
   apply();
 })();
+/* Device class: html.phone (small screen) and html.touch (finger-first, any size) drive css/mobile.css */
+(function () {
+  const root = document.documentElement, phone = matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)'), touch = matchMedia('(pointer:coarse)');
+  const set = () => { root.classList.toggle('phone', phone.matches); root.classList.toggle('touch', touch.matches); window.dispatchEvent(new Event('plcf-device')); };
+  phone.addEventListener('change', set); touch.addEventListener('change', set); set();
+  // iOS zooms the page when a field under 16px gets focus; this stops that and iOS still allows pinch-zoom. Not set elsewhere: Android would block pinch.
+  if (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) document.querySelector('meta[name=viewport]').content += ',maximum-scale=1';
+})();
