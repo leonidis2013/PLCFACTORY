@@ -809,3 +809,6 @@ header #wsBtn .chipk{background:rgba(255,255,255,.14);color:var(--chrome-ink);bo
 .el.box .bx{position:relative;z-index:1}
 .bx-bits{right:-28px;top:22px}
 .el.box .bx{overflow:visible}
+
+/* sign-in and setup pages have no dark title bar */
+.login-page .brand,.login-page .brand b{color:var(--text)}
